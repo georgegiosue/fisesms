@@ -85,6 +85,12 @@ class FiseRepository(private val dao: FiseDao) {
         // es mejor mostrarlo que dejar al usuario esperando.
         val fise = parse(smsBody, state)
         val sent = dao.observeResult(ProcessingResultEntity.PENDING_ID).first()
+        if (fise is Fise.Processed && sent != null && fise.code != sent.code) {
+            // Respuesta tardía de un vale anterior: el dinero ingresó, pero se sigue esperando la del
+            // vale pendiente.
+            dao.upsert(FiseEntity(fise.code, fise.dni, fise.amount))
+            return fise.state
+        }
         val reply = ProcessingResultEntity(
             id = ProcessingResultEntity.COUPON_ID,
             state = fise.state.name,

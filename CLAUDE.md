@@ -40,7 +40,7 @@ No hay framework de inyección: `FiseSMSApp` crea las dependencias y `MainActivi
 
 Tablas de Room:
 - `fise`: historial de vales procesados con éxito; la clave es el código del vale.
-- `processing_result`: solo la última respuesta sobre un vale (`id = 1`), que se conserva al leerla, y el vale que aún espera respuesta (`id = 2`). Al llegar el SMS, `saveReply` copia en la respuesta el DNI y el código enviados: los textos de "errado" y "ya usado" no los traen, y sin ellos no se podría dibujar el vale con la app cerrada.
+- `processing_result`: solo la última respuesta sobre un vale (`id = 1`), que se conserva al leerla, y el vale que aún espera respuesta (`id = 2`). Al llegar el SMS, `saveReply` copia en la respuesta el DNI y el código enviados: los textos de "errado" y "ya usado" no los traen, y sin ellos no se podría dibujar el vale con la app cerrada. Si el SMS confirma otro vale (la respuesta tardía de uno anterior), va solo al historial y la espera sigue; "errado" y "ya usado" no traen el código, así que se asocian siempre al vale en espera.
 - `balance`: una fila por cada saldo contable recibido. La última es el saldo que se muestra en Procesar, también mientras se consulta otro; todas forman la gráfica de Historial > Saldo.
 
 ## Plantillas de respuesta

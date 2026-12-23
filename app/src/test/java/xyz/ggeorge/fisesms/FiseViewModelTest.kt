@@ -155,6 +155,30 @@ class FiseViewModelTest {
     }
 
     @Test
+    fun `la respuesta tardia de un vale no cierra la espera del siguiente`() = runTest {
+        val repository = FiseRepository(dao)
+        val vm = viewModel()
+        vm.fill()
+        vm.sendCoupon()
+        runCurrent()
+        advanceTimeBy(FiseViewModel.REPLY_TIMEOUT_MS + 1)
+        assertEquals(CouponStatus.NoResponse(coupon), vm.coupon)
+
+        val next = Fise.ToSend("12345678", "0505250000002")
+        vm.onDniChange(next.dni)
+        vm.onCodeChange(next.code)
+        vm.sendCoupon()
+        runCurrent()
+        repository.saveReply("DNI: 27152814\nCUPON: 0505255171462\nIMPORTE: S/. 20")
+        runCurrent()
+        assertEquals(CouponStatus.Waiting(next), vm.coupon)
+
+        repository.saveReply("DNI: 12345678\nCUPON: 0505250000002\nIMPORTE: S/. 20")
+        runCurrent()
+        assertEquals(next.code, (vm.reply as Fise.Processed).code)
+    }
+
+    @Test
     fun `una respuesta de saldo no resuelve el vale pendiente`() = runTest {
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
         val vm = viewModel()

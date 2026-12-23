@@ -86,4 +86,20 @@ class FiseRepositoryTest {
         assertEquals("12345678", repository.findProcessed("0505250000001")?.dni)
         assertNull(repository.findProcessed("0505250000002"))
     }
+
+    @Test
+    fun `un canje tardio va al historial sin ocupar el sitio del vale en espera`() = runTest {
+        val waiting = Fise.ToSend("12345678", "0505250000002")
+        repository.startWaitingFor(Fise.ToSend("12345678", "0505250000001"))
+        repository.startWaitingFor(waiting)
+
+        val state = repository.saveReply("DNI: 12345678\nCUPON: 0505250000001\nIMPORTE: S/. 20")
+        assertEquals(FiseState.PROCESSED, state)
+        assertEquals("12345678", repository.findProcessed("0505250000001")?.dni)
+        assertNull(repository.lastCouponReply.first())
+
+        // La espera sigue en pie: la siguiente respuesta sí es del segundo vale.
+        repository.saveReply("DOC.BENEF. O VALE ERRADO")
+        assertEquals(waiting, repository.lastCouponReply.first()?.sent)
+    }
 }
