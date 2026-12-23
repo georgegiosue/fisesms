@@ -1,4 +1,6 @@
-# Origen de las skills oficiales de Android
+# Origen de las skills
+
+## Oficiales de Android
 
 Copiadas sin modificar de <https://github.com/android/skills> (enlazado desde
 <https://developer.android.com/tools/agents/android-skills>). © Google LLC, Apache License 2.0;
@@ -21,4 +23,23 @@ otra forma está en `.claude/rules/skills-oficiales.md`.
 Para actualizarlas, con Android CLI (`android skills add --agent=claude --project=. <skill>`) o
 copiando de nuevo la carpeta desde el repositorio. Revisa el diff y cambia la versión de arriba.
 
-`probar-en-emulador` y `simular-sms-fise` son propias de este repositorio.
+## De la comunidad: `android-architecture`
+
+Google no publica una skill de arquitectura (comprobado en `v1.0.28`). Esta resume su guía oficial de
+<https://developer.android.com/topic/architecture>, pero **no es de Google** ni está avalada por Google.
+
+- Origen: <https://github.com/yamixst/android-architecture-skills>, carpeta `skills/android-architecture`
+- Commit: `392311b5cd60ddf6f26da785648a4c05104f431f` (2026-10-17). Instalada el 2026-12-23.
+- Licencia: Apache 2.0, © 2026 Mikhail Yatsenko (`LICENSE.txt`). Deriva de documentación de Google con
+  licencia CC BY 4.0 (`NOTICE`).
+- Omitido: `scripts/audit_architecture.py`, `evals/` y `README.md`. Solo se instala Markdown.
+- Modificado: en `SKILL.md` se quitó el paso que ejecutaba el script y se añadió `license` a la
+  cabecera; en `SKILL.md` y `references/sources.md` se quitó la indicación de descargar páginas en vivo.
+  Ambos llevan un comentario que lo avisa. El resto es idéntico al original.
+
+Para actualizarla no hay instalador: lee completos los archivos nuevos antes de copiarlos, repite las
+omisiones y cambia el commit de arriba.
+
+## Propias
+
+`probar-en-emulador` y `simular-sms-fise` son de este repositorio.

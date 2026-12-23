@@ -39,8 +39,8 @@ adb emu sms send 99999 "El cupon se proceso correctamente. DNI: 12345678 CUPON: 
 
 | Respuesta | Notificación | Historial |
 |---|---|---|
-| `PROCESSED` | "Vale procesado: S/ 20.00" | Añade el vale, o actualiza el que tenga el mismo código |
-| `PREVIOUSLY_PROCESSED` | "Vale ya utilizado" | Sin cambios |
+| `PROCESSED` | "Ingresaron S/ 20.00" | Añade el vale, o actualiza el que tenga el mismo código |
+| `PREVIOUSLY_PROCESSED` | "Este vale ya se usó" | Sin cambios |
 | `WRONG` | "DNI o vale incorrecto" | Sin cambios |
 | `CHECK_BALANCE` | "Saldo contable": S/ 200.51, no 150.00 | Sin cambios |
 | `SYNTAX_ERROR` | "Respuesta de FISE" con el texto recibido | Sin cambios |
