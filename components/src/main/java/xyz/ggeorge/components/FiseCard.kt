@@ -15,9 +15,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,9 +32,10 @@ fun FiseCard(
     fise: Fise.Processed,
     modifier: Modifier = Modifier
 ) {
-    val dateFormat = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("es", "PE"))
-    val date = Date(fise.processedTimestamp?.toLong()?.times(1000) ?: 0)
-    val processedDate = dateFormat.format(date)
+    val processedDate = remember(fise.processedTimestamp) {
+        val millis = (fise.processedTimestamp?.toLongOrNull() ?: 0L) * 1000
+        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("es", "PE")).format(Date(millis))
+    }
 
     Row(
         modifier = modifier
@@ -69,16 +70,16 @@ fun FiseCard(
                 letterSpacing = 0.15.sp
             )
             Text(
-                text = "DNI: ${fise.dni}  ·  S/${fise.amount}",
+                text = "DNI: ${fise.dni}  ·  ${fise.amountLabel}",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
-                modifier = Modifier.alpha(0.55f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = processedDate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Normal,
-                modifier = Modifier.alpha(0.35f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

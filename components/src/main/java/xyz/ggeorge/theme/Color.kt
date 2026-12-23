@@ -3,14 +3,14 @@ package xyz.ggeorge.theme
 import androidx.compose.ui.graphics.Color
 
 // FISE SMS Response State | Light Theme
-val FiseSuccessfullColorLight = Color(0xFF00971B)
-val FiseWrongColorLight = Color(0xFFFFC400)
-val FiseWasProcessedColorLight = Color(0xFFFF3D00)
+val FiseSuccessfullColorLight = Color(0xFF007A16)
+val FiseWrongColorLight = Color(0xFFBA1A1A)
+val FiseWasProcessedColorLight = Color(0xFF9A5B00)
 
 // FISE SMS Response State | Dark Theme
-val FiseSuccessfullColorDark = Color(0xFF14352b)
-val FiseWrongColorDark = Color(0xFFB69203)
-val FiseWasProcessedColorDark = Color(0xFF761700)
+val FiseSuccessfullColorDark = Color(0xFF6ADF62)
+val FiseWrongColorDark = Color(0xFFFFB4AB)
+val FiseWasProcessedColorDark = Color(0xFFFFB95C)
 
 val md_theme_light_primary = Color(0xFF006E11)
 val md_theme_light_onPrimary = Color(0xFFFFFFFF)

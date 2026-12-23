@@ -35,9 +35,9 @@ interface FiseDao {
     @Upsert
     suspend fun upsertResult(result: ProcessingResultEntity)
 
-    @Query("SELECT * FROM processing_result WHERE id = 1")
-    fun observeLatestResult(): Flow<ProcessingResultEntity?>
+    @Query("SELECT * FROM processing_result WHERE id = :id")
+    fun observeResult(id: Long): Flow<ProcessingResultEntity?>
 
-    @Query("DELETE FROM processing_result WHERE id = 1")
-    suspend fun clearLatestResult()
+    @Query("DELETE FROM processing_result WHERE id = :id")
+    suspend fun clearResult(id: Long)
 }

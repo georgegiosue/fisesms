@@ -7,9 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.state.FiseState
 import xyz.ggeorge.fisesms.R
 import xyz.ggeorge.fisesms.framework.ui.activities.MainActivity
+import xyz.ggeorge.fisesms.interactors.implementation.FiseStateResolver
 
 object FiseNotificationHelper {
 
@@ -30,18 +32,30 @@ object FiseNotificationHelper {
         }
     }
 
-    fun showResultNotification(context: Context, fiseState: FiseState, details: String) {
+    fun showResultNotification(context: Context, fiseState: FiseState, smsBody: String) {
         val (title, text) = when (fiseState) {
-            FiseState.PROCESSED -> "Vale Procesado" to "El vale fue procesado exitosamente. $details"
-            FiseState.PREVIOUSLY_PROCESSED -> "Vale Ya Procesado" to "Este vale ya fue procesado anteriormente. $details"
-            FiseState.WRONG -> "DNI Incorrecto" to "El documento del beneficiario no coincide. $details"
-            FiseState.SYNTAX_ERROR -> "Error de Sintaxis" to "El mensaje tiene un formato incorrecto. $details"
-            FiseState.CHECK_BALANCE -> "Consulta de Saldo" to details
-            else -> "Resultado FISE" to details
+            FiseState.PROCESSED -> {
+                val fise = Fise.fromSMS(smsBody, fiseState) as Fise.Processed
+                "Vale procesado: ${fise.amountLabel}" to "Vale ${fise.code} · DNI ${fise.dni}"
+            }
+
+            FiseState.PREVIOUSLY_PROCESSED ->
+                "Vale ya utilizado" to "Este vale ya se había procesado antes."
+
+            FiseState.WRONG ->
+                "DNI o vale incorrecto" to "Revisa los datos del beneficiario y vuelve a enviarlos."
+
+            FiseState.CHECK_BALANCE ->
+                "Saldo contable" to (FiseStateResolver.balanceLabel(smsBody) ?: smsBody)
+
+            else -> "Respuesta de FISE" to smsBody
         }
 
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // SINGLE_TOP: reutiliza la pantalla abierta en vez de recrearla y perder su estado.
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

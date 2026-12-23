@@ -92,7 +92,6 @@ dependencies {
     implementation(libs.material3)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
-    implementation(libs.accompanist.permissions)
     implementation(libs.navigation.compose)
     implementation(libs.androidx.datastore)
     implementation(libs.retrofit)
@@ -105,6 +104,7 @@ dependencies {
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     androidTestImplementation(libs.junit.android)
     androidTestImplementation(libs.espresso)
     androidTestImplementation(platform(libs.compose.bom.test))

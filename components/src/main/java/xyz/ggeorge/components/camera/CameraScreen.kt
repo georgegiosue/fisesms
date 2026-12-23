@@ -1,35 +1,29 @@
 package xyz.ggeorge.components.camera
 
-import android.annotation.SuppressLint
-import android.content.Context
-import androidx.annotation.OptIn
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,196 +32,149 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.FileProvider
-import androidx.lifecycle.LifecycleOwner
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
-@SuppressLint("RestrictedApi")
-@OptIn(ExperimentalGetImage::class)
+/**
+ * Vista previa de la cámara con captura. [onPhotoCaptured] recibe null si la captura falla y se
+ * llama desde el hilo principal.
+ */
 @Composable
 fun CameraScreen(
     modifier: Modifier = Modifier,
-    contextCurrent: Context = LocalContext.current,
-    lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current,
-    imageCaptureBuilder: ImageCapture.Builder = ImageCapture.Builder(),
-    onCamera: (camera: Camera?) -> Unit,
+    isBusy: Boolean,
     onPhotoCaptured: (String?) -> Unit
 ) {
-    val cameraProviderFuture = remember {
-        ProcessCameraProvider.getInstance(contextCurrent)
-    }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    var flashEnabled by remember { mutableStateOf(false) } // Estado del flash
-    var cameraControl: CameraControl? by remember { mutableStateOf(null) }
-    val cameraExecutor = Executors.newSingleThreadExecutor()
-    var zoomLevel by remember { mutableStateOf(1f) }
-    val outputDirectory = contextCurrent.cacheDir
-    val photoFile = File(outputDirectory, "${System.currentTimeMillis()}.jpg")
-    val photoUri = FileProvider.getUriForFile(
-        contextCurrent,
-        "${contextCurrent.packageName}.provider",
-        photoFile
-    )
+    val previewView = remember { PreviewView(context) }
+    val imageCapture = remember { ImageCapture.Builder().build() }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                val preview = Preview.Builder().build()
-                val previewView = PreviewView(context)
-                val selector = CameraSelector.DEFAULT_BACK_CAMERA
-                val currentImageCapture = imageCaptureBuilder
-                    /*.setCameraSelector(selector)*/
-                    .build()
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var isUnavailable by remember { mutableStateOf(false) }
+    var isCapturing by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var zoomedIn by remember { mutableStateOf(false) }
 
-                imageCapture = currentImageCapture
+    DisposableEffect(lifecycleOwner) {
+        val preview = Preview.Builder().build()
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        var disposed = false
 
-                preview.surfaceProvider = previewView.surfaceProvider
-
+        providerFuture.addListener({
+            if (!disposed) {
                 try {
-                    val cameraProvider = cameraProviderFuture.get()
-                    val camera = cameraProvider.bindToLifecycle(
+                    preview.surfaceProvider = previewView.surfaceProvider
+                    camera = providerFuture.get().bindToLifecycle(
                         lifecycleOwner,
-                        selector,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,
-                        currentImageCapture
+                        imageCapture
                     )
-
-                    cameraControl = camera.cameraControl
-
-                    onCamera(camera)
                 } catch (e: Exception) {
                     e.printStackTrace()
+                    isUnavailable = true
                 }
-                previewView
             }
-        )
+        }, ContextCompat.getMainExecutor(context))
+
+        onDispose {
+            disposed = true
+            if (camera != null) providerFuture.get().unbind(preview, imageCapture)
+            camera = null
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { cameraExecutor.shutdown() }
+    }
+
+    Box(modifier = modifier.background(Color.Black)) {
+        if (isUnavailable) {
+            Text(
+                text = "No se pudo abrir la cámara",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            return@Box
+        }
+
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView })
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(2.dp),
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-
-            Row(
-                modifier = Modifier
-                    .padding(1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start
-            ) {
-
-                OutlinedIconButton(
-                    border = BorderStroke(1.dp, if (flashEnabled) Color.Yellow else Color.White),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.outlinedIconButtonColors(
-                        containerColor = if (flashEnabled) Color.Yellow else Color.Transparent,
-                        contentColor = if (flashEnabled) Color.Transparent else Color.Yellow
-                    ),
-                    onClick = {
-                        if (cameraControl != null) {
-                            flashEnabled = !flashEnabled
-                            try {
-                                cameraControl?.enableTorch(flashEnabled)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }
-                    },
-                ) {
-                    if (flashEnabled) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (camera?.cameraInfo?.hasFlashUnit() == true) {
+                    IconButton(onClick = {
+                        torchEnabled = !torchEnabled
+                        camera?.cameraControl?.enableTorch(torchEnabled)
+                    }) {
                         Icon(
-                            imageVector = Icons.Outlined.FlashOn,
-                            contentDescription = "Flash",
-                            tint = Color.DarkGray
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.FlashOff,
-                            contentDescription = "Flash",
-                            tint = Color.White
+                            imageVector = if (torchEnabled) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                            contentDescription = if (torchEnabled) "Apagar linterna" else "Encender linterna",
+                            tint = if (torchEnabled) Color.Yellow else Color.White
                         )
                     }
                 }
-
-                OutlinedIconButton(
-                    border = BorderStroke(1.dp, Color.White),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.outlinedIconButtonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = Color.White
-                    ),
-                    onClick = {
-                        zoomLevel = if (zoomLevel == 1f) 2f else 1f
-
-                        cameraControl?.let {
-                            try {
-                                it.setZoomRatio(zoomLevel)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = "${zoomLevel.roundToInt()}x",
-                        style = TextStyle(
-                            fontStyle = FontStyle.Italic,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontSize = 12.sp
-                        )
-                    )
+                TextButton(onClick = {
+                    zoomedIn = !zoomedIn
+                    camera?.cameraControl?.setZoomRatio(if (zoomedIn) 2f else 1f)
+                }) {
+                    Text(text = if (zoomedIn) "Zoom 2x" else "Zoom 1x", color = Color.White)
                 }
             }
 
-            OutlinedButton(
-                border = BorderStroke(1.dp, Color.White),
+            Button(
+                enabled = camera != null && !isBusy && !isCapturing,
                 onClick = {
-                    imageCapture?.takePicture(
-                        ImageCapture.OutputFileOptions.Builder(photoFile).build(),
+                    isCapturing = true
+                    val mainExecutor = ContextCompat.getMainExecutor(context)
+                    val photo = File(context.cacheDir, "vale_${System.currentTimeMillis()}.jpg")
+
+                    fun finish(path: String?) {
+                        photo.delete()
+                        mainExecutor.execute {
+                            isCapturing = false
+                            onPhotoCaptured(path)
+                        }
+                    }
+
+                    imageCapture.takePicture(
+                        ImageCapture.OutputFileOptions.Builder(photo).build(),
                         cameraExecutor,
                         object : ImageCapture.OnImageSavedCallback {
                             override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                try {
-                                    val compressedFile = compressImage(photoFile)
-                                    onPhotoCaptured(compressedFile?.absolutePath)
+                                val compressed = try {
+                                    compressImage(photo)
                                 } catch (e: Exception) {
                                     e.printStackTrace()
-                                    onPhotoCaptured(null)
+                                    null
                                 }
+                                finish(compressed?.absolutePath)
                             }
 
                             override fun onError(exception: ImageCaptureException) {
                                 exception.printStackTrace()
-                                onPhotoCaptured(null)
+                                finish(null)
                             }
                         }
                     )
-                },
-                modifier = Modifier
-
-                    .padding(16.dp)
+                }
             ) {
-                Text(
-                    text = "Capturar",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
+                Text(if (isBusy) "Leyendo…" else "Capturar")
             }
         }
     }

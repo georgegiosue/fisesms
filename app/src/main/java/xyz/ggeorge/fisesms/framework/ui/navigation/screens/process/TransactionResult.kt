@@ -39,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -51,8 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.exceptions.FiseError
-import xyz.ggeorge.core.domain.state.FiseState
 import xyz.ggeorge.core.domain.state.ProcessState
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 data class TransactionResultColors(
     val successColor: Color,
@@ -63,7 +63,7 @@ data class TransactionResultColors(
 @Composable
 fun TransactionResult(
     processState: ProcessState,
-    fise: Fise,
+    result: Fise?,
     lastFiseSent: Fise.ToSend?,
     fiseError: FiseError,
     accentColors: TransactionResultColors,
@@ -80,19 +80,27 @@ fun TransactionResult(
                 Text(
                     text = "Sin transacciones",
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.alpha(0.35f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
             }
         }
 
-        ProcessState.PROCESSING_COUPON -> {
-            ProcessingIndicator(modifier = modifier)
-        }
+        ProcessState.SENDING_COUPON -> ProcessingIndicator(
+            title = "Enviando SMS",
+            detail = "Esperando que el teléfono confirme el envío…",
+            modifier = modifier
+        )
+
+        ProcessState.PROCESSING_COUPON -> ProcessingIndicator(
+            title = "Procesando vale",
+            detail = "SMS enviado. Esperando la respuesta de FISE…",
+            modifier = modifier
+        )
 
         ProcessState.COUPON_RECEIVED -> {
-            var visible by remember(processState, fise) { mutableStateOf(false) }
-            LaunchedEffect(processState, fise) {
+            var visible by remember(result) { mutableStateOf(false) }
+            LaunchedEffect(result) {
                 visible = true
             }
 
@@ -100,50 +108,47 @@ fun TransactionResult(
                 visible = visible,
                 enter = fadeIn(tween(400)) + slideInVertically(tween(300))
             ) {
-                when (fise.state) {
-                    FiseState.PROCESSED -> {
-                        val processed = fise as Fise.Processed
-                        ResultRow(
-                            icon = Icons.Rounded.CheckCircle,
-                            accentColor = accentColors.successColor,
-                            title = "Vale Procesado",
-                            detail = "Vale: ${processed.code}\nDNI: ${processed.dni} · S/${processed.amount}",
-                            modifier = modifier
-                        )
-                    }
+                when (result) {
+                    is Fise.Processed -> ResultRow(
+                        icon = Icons.Rounded.CheckCircle,
+                        accentColor = accentColors.successColor,
+                        title = "Vale procesado: ${result.amountLabel}",
+                        detail = "Vale: ${result.code}\nDNI: ${result.dni}",
+                        modifier = modifier
+                    )
 
-                    FiseState.PREVIOUSLY_PROCESSED -> {
-                        val prev = fise as Fise.PreviouslyProcessed
-                        ResultRow(
-                            icon = Icons.Rounded.Warning,
-                            accentColor = accentColors.warningColor,
-                            title = "Procesado anteriormente",
-                            detail = "Vale: ${lastFiseSent?.code ?: "N/A"}\nAgente: ${prev.agentDNI}",
-                            modifier = modifier
-                        )
-                    }
+                    is Fise.PreviouslyProcessed -> ResultRow(
+                        icon = Icons.Rounded.Warning,
+                        accentColor = accentColors.warningColor,
+                        title = "Vale ya utilizado",
+                        detail = listOfNotNull(
+                            lastFiseSent?.let { "Vale: ${it.code}" },
+                            result.date?.let {
+                                "Se procesó el " +
+                                        SimpleDateFormat("d MMM yyyy, HH:mm", Locale("es", "PE")).format(it)
+                            },
+                            "Agente: ${result.agentDNI}"
+                        ).joinToString("\n"),
+                        modifier = modifier
+                    )
 
-                    FiseState.WRONG -> {
-                        ResultRow(
-                            icon = Icons.Rounded.Cancel,
-                            accentColor = accentColors.errorColor,
-                            title = "Datos incorrectos",
-                            detail = "Verifique que los datos estén correctos",
-                            modifier = modifier
-                        )
-                    }
+                    is Fise.Wrong -> ResultRow(
+                        icon = Icons.Rounded.Cancel,
+                        accentColor = accentColors.errorColor,
+                        title = "DNI o vale incorrecto",
+                        detail = "Compara los datos con el vale, corrígelos y vuelve a enviar.",
+                        modifier = modifier
+                    )
 
-                    FiseState.SYNTAX_ERROR -> {
-                        ResultRow(
-                            icon = Icons.Rounded.Cancel,
-                            accentColor = accentColors.errorColor,
-                            title = "Error de sintaxis",
-                            detail = "Verifique el DNI y/o código de vale",
-                            modifier = modifier
-                        )
-                    }
+                    is Fise.SyntaxError -> ResultRow(
+                        icon = Icons.Rounded.Cancel,
+                        accentColor = accentColors.errorColor,
+                        title = "Respuesta de FISE",
+                        detail = result.msg,
+                        modifier = modifier
+                    )
 
-                    else -> {}
+                    is Fise.ToSend, null -> {}
                 }
             }
         }
@@ -161,19 +166,25 @@ fun TransactionResult(
                 ResultRow(
                     icon = Icons.Rounded.Cancel,
                     accentColor = accentColors.errorColor,
-                    title = "Error al procesar",
+                    title = "No se envió el vale",
                     detail = fiseError.message,
                     modifier = modifier
                 )
             }
         }
 
-        else -> {}
+        ProcessState.NO_RESPONSE -> ResultRow(
+            icon = Icons.Rounded.Warning,
+            accentColor = accentColors.warningColor,
+            title = "FISE aún no responde",
+            detail = "El SMS sí se envió. Si la respuesta llega más tarde, aparecerá aquí.",
+            modifier = modifier
+        )
     }
 }
 
 @Composable
-private fun ProcessingIndicator(modifier: Modifier = Modifier) {
+private fun ProcessingIndicator(title: String, detail: String, modifier: Modifier = Modifier) {
     val infiniteTransition = rememberInfiniteTransition(label = "processing")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0.4f,
@@ -203,16 +214,16 @@ private fun ProcessingIndicator(modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.width(16.dp))
             Column {
                 Text(
-                    text = "Procesando vale",
+                    text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.graphicsLayer(alpha = pulse)
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Esperando respuesta del servicio...",
+                    text = detail,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.alpha(0.5f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -259,7 +270,7 @@ private fun ResultRow(
                 Text(
                     text = detail,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.alpha(0.6f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 20.sp
                 )
             }

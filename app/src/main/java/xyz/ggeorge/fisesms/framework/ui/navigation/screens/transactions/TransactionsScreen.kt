@@ -58,15 +58,16 @@ fun TransactionsScreen(vm: FiseViewModel) {
                 text = "${state.coupons.size} vale${if (state.coupons.size != 1) "s" else ""} procesado${if (state.coupons.size != 1) "s" else ""}",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
-                modifier = Modifier
-                    .alpha(0.45f)
-                    .padding(top = 4.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        if (state.coupons.isEmpty()) {
+        if (state.isLoading) {
+            // Room responde enseguida: no mostrar "Sin vales" mientras carga.
+        } else if (state.coupons.isEmpty()) {
             EmptyTransactionsMessage()
         } else {
             TransactionsList(state.coupons)
@@ -91,19 +92,18 @@ fun EmptyTransactionsMessage() {
                 contentDescription = null,
                 modifier = Modifier
                     .size(56.dp)
-                    .alpha(0.2f)
+                    .alpha(0.4f)
             )
             Text(
                 text = "Sin vales procesados",
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.alpha(0.35f)
+                fontWeight = FontWeight.Medium
             )
             Text(
-                text = "Los vales FISE que proceses\naparecen aqui.",
+                text = "Los vales FISE que proceses\naparecerán aquí.",
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(0.25f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -115,21 +115,25 @@ fun TransactionsList(coupons: List<FiseEntity>) {
         state = rememberLazyListState(),
         modifier = Modifier.fillMaxWidth()
     ) {
-        item {
+        itemsIndexed(coupons, key = { _, coupon -> coupon.code }) { index, coupon ->
+            val isLast = index == coupons.lastIndex
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(
+                    topStart = if (index == 0) 12.dp else 0.dp,
+                    topEnd = if (index == 0) 12.dp else 0.dp,
+                    bottomStart = if (isLast) 12.dp else 0.dp,
+                    bottomEnd = if (isLast) 12.dp else 0.dp
+                ),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
             ) {
                 Column {
-                    coupons.forEachIndexed { index, fise ->
-                        FiseCard(fise = fise.toDomain())
-                        if (index < coupons.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 70.dp, end = 16.dp),
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                            )
-                        }
+                    FiseCard(fise = coupon.toDomain())
+                    if (!isLast) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+                        )
                     }
                 }
             }

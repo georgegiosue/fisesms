@@ -43,11 +43,14 @@ sealed class FiseRegex {
         }
 
         object WRONG : FiseRegex() {
-            override val pattern = Regex("DOC\\.BENEF\\. O VALE ERRADO", RegexOption.IGNORE_CASE)
+            override val pattern = Regex("DOC\\.BENEF\\.", RegexOption.IGNORE_CASE)
         }
 
-        object SYNTAX_ERROR : FiseRegex() {
-            override val pattern = Regex(".*", RegexOption.DOT_MATCHES_ALL)
+        object BALANCE : FiseRegex() {
+            override val pattern = Regex(
+                "Saldo contable:\\s*S/\\.?\\s*(-?\\d[\\d,]*(?:\\.\\d+)?)",
+                RegexOption.IGNORE_CASE
+            )
         }
     }
 }
