@@ -23,7 +23,7 @@ Dependencias: `:app` → `:components` → `:core`, y `:app` → `:core`. Nunca 
 
 - `:core`: dominio sin Android (`Fise`, `SMS`, estados, `FiseRegex`). Nada de `android.*` ni Timber aquí.
 - `:components`: composables reutilizables, cámara (`camera/`) y tema (paquete `xyz.ggeorge.theme`). No conoce Room, DataStore ni los ViewModels: recibe estado y callbacks.
-- `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones).
+- `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones), `voice/` (contrato del agente de voz y sus herramientas, sin nombrar a ningún proveedor; ninguna herramienta envía un SMS).
 - `buildSrc`: versionado y lectura de secretos para Gradle.
 
 No hay framework de inyección: `FiseSMSApp` crea las dependencias y `MainActivity` las pasa a los ViewModels con factories.
