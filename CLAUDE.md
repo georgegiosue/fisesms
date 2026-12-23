@@ -90,7 +90,7 @@ El motor está en `:agent` y lo propio de FISE en `agent/` de `:app`. Maneja la 
 - Interfaz: solo la esfera, que flota sin mover la app, y los subtítulos. No añadas etiquetas ni botones: el estado se ve en el movimiento y se dice en palabras al lector de pantalla. Se termina tocándola o con "Parar", en la barra.
 - La sesión se cierra a los 3 minutos, al salir de la app o con una llamada. No hay servicio en segundo plano.
 - Ni DNI, ni vale, ni transcripciones, ni audio, ni la URL de conexión (lleva la clave) van a logs o a disco.
-- Proveedor y clave se eligen en Ajustes > Configuración avanzada > Agente de voz. `AgentProviderRepository` (DataStore `agent`, aparte de `settings`) guarda una clave por proveedor, cifrada con el almacén de Android (`KeystoreCipher`). La clave no vuelve a la pantalla ni la lee el agente. Sin clave no aparece la pestaña "Agente".
+- Proveedor y clave se eligen en Ajustes > Configuración avanzada > Agente. `AgentProviderRepository` (DataStore `agent`, aparte de `settings`) guarda una clave por proveedor, cifrada con el almacén de Android (`KeystoreCipher`). La clave no vuelve a la pantalla ni la lee el agente. Sin clave no aparece la pestaña "Agente".
 - La pantalla solo ofrece los proveedores que existen, y su nombre y dónde se saca la clave salen de `VoiceProvider`: no los escribas en la interfaz.
 - Para desarrollar, `GEMINI_API_KEY` por variable de entorno o `local.properties` sirve de clave de prueba solo en `debug`; en `release` va siempre vacía. El nivel gratuito puede usar lo que se dice para mejorar sus productos: prueba con datos ficticios.
 

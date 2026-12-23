@@ -185,7 +185,8 @@ private fun SettingsScreen(
         AdvancedSection {
             ValueRow(
                 icon = Icons.Filled.GraphicEq,
-                title = "Agente de voz",
+                title = "Agente",
+                description = "Modo autónomo",
                 value = agentProviders.find { it.isSelected && it.key != AgentKeySource.NONE }
                     ?.provider?.name ?: "Sin clave"
             ) { openDialog = SettingsDialog.AGENT_PROVIDER }
@@ -275,7 +276,7 @@ private fun AgentProviderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Agente de voz") },
+        title = { Text("Agente") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Column(modifier = Modifier.selectableGroup()) {
@@ -387,7 +388,13 @@ private fun AdvancedSection(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ValueRow(icon: ImageVector, title: String, value: String, onClick: () -> Unit) {
+private fun ValueRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    description: String? = null,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -400,9 +407,18 @@ private fun ValueRow(icon: ImageVector, title: String, value: String, onClick: (
         // Con letra grande el valor baja a otra línea, en vez de partir el título.
         FlowRow(
             modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = title, fontSize = 17.sp, modifier = Modifier.padding(end = 12.dp))
+            Column(modifier = Modifier.padding(end = 12.dp)) {
+                Text(text = title, fontSize = 17.sp)
+                if (description != null) Text(
+                    text = description,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Text(
                 text = value,
                 fontSize = 17.sp,
