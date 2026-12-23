@@ -31,7 +31,6 @@ import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
 import xyz.ggeorge.fisesms.framework.ui.state.ScanState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
-import xyz.ggeorge.fisesms.interactors.abstraction.ISMSManager
 import xyz.ggeorge.fisesms.interactors.abstraction.SmsSendException
 import java.util.Date
 
@@ -155,6 +154,55 @@ class FiseViewModelTest {
     }
 
     @Test
+    fun `la respuesta tardia de un vale no cierra la espera del siguiente`() = runTest {
+        val repository = FiseRepository(dao)
+        val vm = viewModel()
+        vm.fill()
+        vm.sendCoupon()
+        runCurrent()
+        advanceTimeBy(FiseViewModel.REPLY_TIMEOUT_MS + 1)
+        assertEquals(CouponStatus.NoResponse(coupon), vm.coupon)
+
+        val next = Fise.ToSend("12345678", "0505250000002")
+        vm.onDniChange(next.dni)
+        vm.onCodeChange(next.code)
+        vm.sendCoupon()
+        runCurrent()
+        repository.saveReply("DNI: 27152814\nCUPON: 0505255171462\nIMPORTE: S/. 20")
+        runCurrent()
+        assertEquals(CouponStatus.Waiting(next), vm.coupon)
+
+        repository.saveReply("DNI: 12345678\nCUPON: 0505250000002\nIMPORTE: S/. 20")
+        runCurrent()
+        assertEquals(next.code, (vm.reply as Fise.Processed).code)
+    }
+
+    @Test
+    fun `un rechazo con dos vales en espera no se atribuye al ultimo`() = runTest {
+        val repository = FiseRepository(dao)
+        val vm = viewModel()
+        vm.fill()
+        vm.sendCoupon()
+        runCurrent()
+        advanceTimeBy(FiseViewModel.REPLY_TIMEOUT_MS + 1)
+        val next = Fise.ToSend("12345678", "0505250000002")
+        vm.fillForm(next.dni, next.code)
+        vm.sendCoupon()
+        runCurrent()
+
+        repository.saveReply("DOC.BENEF. O VALE ERRADO")
+        runCurrent()
+        val answer = vm.coupon as CouponStatus.Answered
+        assertEquals(null, answer.sent)
+        assertEquals(listOf(coupon, next), answer.doubt)
+
+        repository.saveReply("DNI: 12345678\nCUPON: 0505250000002\nIMPORTE: S/. 20")
+        runCurrent()
+        assertEquals(listOf(coupon), (vm.coupon as CouponStatus.Answered).rejected)
+        assertEquals("", vm.code)
+    }
+
+    @Test
     fun `una respuesta de saldo no resuelve el vale pendiente`() = runTest {
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
         val vm = viewModel()
@@ -273,15 +321,5 @@ class FiseViewModelTest {
         val vm = viewModel()
         vm.scanCoupon(null)
         assertTrue(vm.uiState.value.scan is ScanState.Failed)
-    }
-
-    private class FakeSmsManager : ISMSManager {
-        val sent = mutableListOf<Pair<SMS, Int>>()
-        var confirmation: CompletableDeferred<Unit>? = null
-
-        override suspend fun send(sms: SMS, subscriptionId: Int) {
-            sent += sms to subscriptionId
-            confirmation?.await()
-        }
     }
 }

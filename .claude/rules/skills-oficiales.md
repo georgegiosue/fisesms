@@ -13,7 +13,7 @@ Las skills de `.claude/skills/` tomadas de Google o de la comunidad (`android-ar
 Úsala para revisar capas, estado y flujo de datos. Es de la comunidad y resume la guía de Google. Aquí no apliques:
 
 - **Hilt**: sus ejemplos lo usan siempre. Las dependencias se crean en `FiseSMSApp` y se pasan por constructor.
-- **Más módulos o Navigation 3**: bastan `:app`, `:components` y `:core`, con Navigation Compose. Un repositorio nuevo va en el paquete `data/` de `:app`.
+- **Más módulos o Navigation 3**: bastan `:app`, `:components`, `:core` y `:agent`, con Navigation Compose. Un repositorio nuevo va en el paquete `data/` de `:app`.
 - **Casos de uso** que solo reenvían una llamada, y **sincronización con WorkManager u offline-first**: no hay backend que sincronizar; Room ya es la fuente única de verdad.
 - **R8 y Baseline Profiles** (P-1 a P-3): R8 está desactivado a propósito.
 - **`Instant` y `java.time`** en sus plantillas: `minSdk` 23 sin desugaring.

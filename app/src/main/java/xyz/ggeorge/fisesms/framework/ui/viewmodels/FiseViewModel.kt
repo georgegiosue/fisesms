@@ -109,8 +109,11 @@ class FiseViewModel(
             it.copy(
                 coupon = CouponStatus.Answered(
                     reply = reply,
-                    sent = answer.sent ?: pending,
-                    receivedAt = Date(answer.receivedAt)
+                    // Con dudas no se supone que sea el último vale enviado.
+                    sent = answer.sent ?: pending.takeIf { answer.doubt.isEmpty() && answer.rejected.isEmpty() },
+                    receivedAt = Date(answer.receivedAt),
+                    doubt = answer.doubt,
+                    rejected = answer.rejected
                 ),
                 isResultOpen = it.isResultOpen || open,
                 isResultNew = open
@@ -122,10 +125,7 @@ class FiseViewModel(
         if (reply is Fise.Processed && reply.dni == dni && reply.code == code) clearForm()
     }
 
-    private fun clearForm() {
-        onDniChange("")
-        onCodeChange("")
-    }
+    private fun clearForm() = fillForm("", "")
 
     private fun observeBalance() {
         viewModelScope.launch {
@@ -155,6 +155,11 @@ class FiseViewModel(
     fun onCodeChange(value: String) {
         code = Fise.ToSend.sanitizeCode(value)
         savedState[CODE_KEY] = code
+    }
+
+    fun fillForm(dni: String, code: String) {
+        onDniChange(dni)
+        onCodeChange(code)
     }
 
     fun sendCoupon() {
@@ -189,7 +194,7 @@ class FiseViewModel(
                 val reason = userMessage(e)
                 if (_uiState.value.coupon != sending) return@launch
                 setPending(null)
-                repository.stopWaiting()
+                repository.stopWaiting(coupon)
                 _uiState.update {
                     it.copy(coupon = CouponStatus.NotSent(coupon, reason), isResultOpen = true)
                 }

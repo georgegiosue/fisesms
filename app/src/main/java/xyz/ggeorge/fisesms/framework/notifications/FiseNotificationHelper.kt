@@ -13,6 +13,7 @@ import xyz.ggeorge.core.domain.state.FiseState
 import xyz.ggeorge.core.util.FiseStateResolver
 import xyz.ggeorge.core.util.formatSoles
 import xyz.ggeorge.fisesms.R
+import xyz.ggeorge.fisesms.data.SavedReply
 import xyz.ggeorge.fisesms.framework.ui.activities.MainActivity
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
 import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
@@ -42,26 +43,32 @@ object FiseNotificationHelper {
         }
     }
 
-    fun showResultNotification(context: Context, fiseState: FiseState, smsBody: String, me: FiseAgent?) {
-        val (title, text) = when (fiseState) {
-            FiseState.PROCESSED -> {
-                val fise = Fise.fromSMS(smsBody, fiseState) as Fise.Processed
+    fun showResultNotification(context: Context, saved: SavedReply, smsBody: String, me: FiseAgent?) {
+        val fiseState = saved.state
+        val reply = saved.coupon
+        val fise = reply?.fise
+        val (title, text) = when {
+            fise is Fise.Processed ->
                 "Ingresaron ${fise.amountLabel}" to
-                        "Vale procesado: ${Fise.ToSend.formatCode(fise.code)}, DNI ${fise.dni}"
-            }
+                        (listOf("Vale procesado: ${Fise.ToSend.formatCode(fise.code)}, DNI ${fise.dni}") +
+                                reply.rejected.map { "Rechazado: ${Fise.ToSend.formatCode(it.code)}" })
+                            .joinToString("\n")
 
-            FiseState.PREVIOUSLY_PROCESSED -> {
+            fise is Fise.Wrong && reply.doubt.isEmpty() && reply.rejected.isEmpty() ->
+                "DNI o vale incorrecto" to "No ingresó dinero. Corrige los datos y vuelve a enviar."
+
+            fise is Fise.Wrong || fise is Fise.PreviouslyProcessed -> {
                 // El mismo texto que verá al abrir el resultado.
-                val reply = CouponStatus.Answered(Fise.fromSMS(smsBody, fiseState), sent = null)
-                val outcome = transactionOutcome(reply, me)
-                val lines = outcome?.facts.orEmpty().map { "${it.label}: ${it.value}" }
+                val status = CouponStatus.Answered(
+                    fise, sent = null, doubt = reply.doubt, rejected = reply.rejected
+                )
+                val outcome = transactionOutcome(status, me)
+                val lines = outcome?.facts.orEmpty().map { "${it.label}: ${it.value}" } +
+                        outcome?.coupons.orEmpty().map { Fise.ToSend.formatCode(it.code) }
                 outcome?.title.orEmpty() to (listOfNotNull(outcome?.message) + lines).joinToString("\n")
             }
 
-            FiseState.WRONG ->
-                "DNI o vale incorrecto" to "No ingresó dinero. Corrige los datos y vuelve a enviar."
-
-            FiseState.CHECK_BALANCE ->
+            fiseState == FiseState.CHECK_BALANCE ->
                 "Saldo contable" to (FiseStateResolver.balanceAmount(smsBody)?.let(::formatSoles) ?: smsBody)
 
             else -> "Respuesta de FISE" to smsBody

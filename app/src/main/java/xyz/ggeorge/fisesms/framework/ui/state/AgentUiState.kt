@@ -1,0 +1,24 @@
+package xyz.ggeorge.fisesms.framework.ui.state
+
+import xyz.ggeorge.agent.VoiceStopReason
+import xyz.ggeorge.fisesms.agent.AgentState
+
+data class AgentUiState(
+    val status: AgentStatus = AgentStatus.Off,
+    val agent: AgentState = AgentState(),
+    /** Subtítulo de lo último que dijo el agente. Solo en memoria: puede llevar datos personales. */
+    val caption: String = ""
+)
+
+sealed interface AgentStatus {
+    data object Off : AgentStatus
+    data object Connecting : AgentStatus
+    data object Listening : AgentStatus
+    data object Speaking : AgentStatus
+
+    /** La conversación se detuvo sin que el usuario la terminara; lo entendido se conserva. */
+    data class Stopped(val reason: VoiceStopReason) : AgentStatus
+
+    /** Hay una sesión abierta, o abriéndose. */
+    val isActive: Boolean get() = this is Connecting || this is Listening || this is Speaking
+}
