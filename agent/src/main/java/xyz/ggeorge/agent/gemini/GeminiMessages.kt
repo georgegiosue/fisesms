@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice.gemini
+package xyz.ggeorge.agent.gemini
 
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -15,11 +15,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import xyz.ggeorge.fisesms.voice.VoiceCloseReason
-import xyz.ggeorge.fisesms.voice.VoiceEvent
-import xyz.ggeorge.fisesms.voice.VoiceSessionConfig
-import xyz.ggeorge.fisesms.voice.VoiceTool
-import xyz.ggeorge.fisesms.voice.VoiceToolResult
+import xyz.ggeorge.agent.VoiceCloseReason
+import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceSessionConfig
+import xyz.ggeorge.agent.VoiceTool
+import xyz.ggeorge.agent.VoiceToolResult
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 

@@ -19,3 +19,4 @@ rootProject.name = "fisesms"
 include(":app")
 include(":core")
 include(":components")
+include(":agent")

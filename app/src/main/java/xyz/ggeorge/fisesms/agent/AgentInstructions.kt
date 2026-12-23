@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.fisesms.agent
 
 import xyz.ggeorge.core.domain.Fise
 

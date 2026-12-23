@@ -84,6 +84,7 @@ dependencies {
 
     implementation(project(":core"))
     implementation(project(":components"))
+    implementation(project(":agent"))
 
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)

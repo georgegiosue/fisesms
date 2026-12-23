@@ -1,6 +1,6 @@
 package xyz.ggeorge.fisesms.framework.ui.state
 
-import xyz.ggeorge.fisesms.voice.AgentState
+import xyz.ggeorge.fisesms.agent.AgentState
 
 data class AgentUiState(
     val status: AgentStatus = AgentStatus.Off,

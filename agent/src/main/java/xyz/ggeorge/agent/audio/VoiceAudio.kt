@@ -1,7 +1,7 @@
-package xyz.ggeorge.fisesms.voice.audio
+package xyz.ggeorge.agent.audio
 
 import kotlinx.coroutines.flow.StateFlow
-import xyz.ggeorge.fisesms.voice.VoiceAudioFormat
+import xyz.ggeorge.agent.VoiceAudioFormat
 
 /** Micrófono y altavoz de una conversación. */
 interface VoiceAudio {

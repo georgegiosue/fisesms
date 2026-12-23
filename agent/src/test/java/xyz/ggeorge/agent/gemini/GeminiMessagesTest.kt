@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice.gemini
+package xyz.ggeorge.agent.gemini
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -10,12 +10,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import xyz.ggeorge.fisesms.voice.VoiceCloseReason
-import xyz.ggeorge.fisesms.voice.VoiceEvent
-import xyz.ggeorge.fisesms.voice.VoiceSessionConfig
-import xyz.ggeorge.fisesms.voice.VoiceTool
-import xyz.ggeorge.fisesms.voice.VoiceToolParameter
-import xyz.ggeorge.fisesms.voice.VoiceToolResult
+import xyz.ggeorge.agent.VoiceCloseReason
+import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceSessionConfig
+import xyz.ggeorge.agent.VoiceTool
+import xyz.ggeorge.agent.VoiceToolParameter
+import xyz.ggeorge.agent.VoiceToolResult
 
 class GeminiMessagesTest {
 

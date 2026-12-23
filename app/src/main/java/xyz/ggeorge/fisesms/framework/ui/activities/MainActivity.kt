@@ -90,9 +90,9 @@ import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.HistoryViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 import xyz.ggeorge.fisesms.interactors.implementation.SMSManager
-import xyz.ggeorge.fisesms.voice.AgentSetting
-import xyz.ggeorge.fisesms.voice.AppScreen
-import xyz.ggeorge.fisesms.voice.audio.AndroidVoiceAudio
+import xyz.ggeorge.fisesms.agent.AgentSetting
+import xyz.ggeorge.fisesms.agent.AppScreen
+import xyz.ggeorge.agent.audio.AndroidVoiceAudio
 import xyz.ggeorge.theme.FisesmsTheme
 
 private data class TabItem(

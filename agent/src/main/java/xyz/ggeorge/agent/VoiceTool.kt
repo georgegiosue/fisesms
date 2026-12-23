@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.agent
 
 /** Una función que el modelo puede pedir. Cada proveedor la traduce a su propio esquema. */
 data class VoiceTool(

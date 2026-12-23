@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice.audio
+package xyz.ggeorge.agent.audio
 
 import kotlin.math.log10
 import kotlin.math.sqrt

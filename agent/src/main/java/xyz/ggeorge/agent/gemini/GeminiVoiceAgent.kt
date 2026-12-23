@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice.gemini
+package xyz.ggeorge.agent.gemini
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -17,15 +17,15 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import timber.log.Timber
-import xyz.ggeorge.fisesms.voice.VoiceAgent
-import xyz.ggeorge.fisesms.voice.VoiceAudioFormat
-import xyz.ggeorge.fisesms.voice.VoiceCloseReason
-import xyz.ggeorge.fisesms.voice.VoiceCredential
-import xyz.ggeorge.fisesms.voice.VoiceCredentialProvider
-import xyz.ggeorge.fisesms.voice.VoiceEvent
-import xyz.ggeorge.fisesms.voice.VoiceSession
-import xyz.ggeorge.fisesms.voice.VoiceSessionConfig
-import xyz.ggeorge.fisesms.voice.VoiceToolResult
+import xyz.ggeorge.agent.VoiceAgent
+import xyz.ggeorge.agent.VoiceAudioFormat
+import xyz.ggeorge.agent.VoiceCloseReason
+import xyz.ggeorge.agent.VoiceCredential
+import xyz.ggeorge.agent.VoiceCredentialProvider
+import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceSession
+import xyz.ggeorge.agent.VoiceSessionConfig
+import xyz.ggeorge.agent.VoiceToolResult
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 

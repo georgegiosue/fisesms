@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.agent
 
 /** Con qué se identifica la app ante el proveedor. El texto nunca sale en [toString]. */
 sealed class VoiceCredential {

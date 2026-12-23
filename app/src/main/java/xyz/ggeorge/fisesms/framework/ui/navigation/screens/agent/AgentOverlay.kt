@@ -76,9 +76,9 @@ import xyz.ggeorge.fisesms.framework.ui.state.AgentUiState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.AgentViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
-import xyz.ggeorge.fisesms.voice.AgentRequest
-import xyz.ggeorge.fisesms.voice.AgentState
-import xyz.ggeorge.fisesms.voice.AppScreen
+import xyz.ggeorge.fisesms.agent.AgentRequest
+import xyz.ggeorge.fisesms.agent.AgentState
+import xyz.ggeorge.fisesms.agent.AppScreen
 
 /** Lo que hay en la app al empezar a hablar con el agente. */
 fun FiseViewModel.agentState(): AgentState {

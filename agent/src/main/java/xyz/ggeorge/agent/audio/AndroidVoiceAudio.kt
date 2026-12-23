@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice.audio
+package xyz.ggeorge.agent.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import xyz.ggeorge.fisesms.voice.VoiceAudioFormat
+import xyz.ggeorge.agent.VoiceAudioFormat
 import java.util.concurrent.Executors
 
 class AndroidVoiceAudio(private val context: Context) : VoiceAudio {

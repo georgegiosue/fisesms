@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.fisesms.agent
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +15,9 @@ import xyz.ggeorge.fisesms.data.FiseRepository
 import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.lib.friendlyDate
 import xyz.ggeorge.fisesms.framework.ui.lib.isSameDay
+import xyz.ggeorge.agent.VoiceTool
+import xyz.ggeorge.agent.VoiceToolParameter
+import xyz.ggeorge.agent.VoiceToolResult
 
 /**
  * Todo lo que el modelo puede hacer en la app. Él decide cuándo; aquí solo se comprueban hechos: que

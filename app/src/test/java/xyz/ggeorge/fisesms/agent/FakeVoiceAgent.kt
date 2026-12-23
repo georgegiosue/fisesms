@@ -1,11 +1,17 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.fisesms.agent
 
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import xyz.ggeorge.fisesms.voice.audio.VoiceAudio
+import xyz.ggeorge.agent.audio.VoiceAudio
+import xyz.ggeorge.agent.VoiceAgent
+import xyz.ggeorge.agent.VoiceAudioFormat
+import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceSession
+import xyz.ggeorge.agent.VoiceSessionConfig
+import xyz.ggeorge.agent.VoiceToolResult
 
 class FakeVoiceAgent : VoiceAgent {
     override val audioFormat = VoiceAudioFormat(inputSampleRate = 8_000, outputSampleRate = 22_050)

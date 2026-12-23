@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.fisesms.agent
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -12,18 +12,20 @@ import xyz.ggeorge.fisesms.data.FiseRepository
 import xyz.ggeorge.fisesms.data.entities.BalanceEntity
 import xyz.ggeorge.fisesms.data.entities.FiseEntity
 import xyz.ggeorge.fisesms.data.settings.AppSettings
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.CHANGE_SETTING
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.CHECK_BALANCE
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.END
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.FIND_COUPON
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.NUMBER
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.OPEN_SCREEN
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.READ_BALANCE
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.READ_HISTORY
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.READ_SETTINGS
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.SEND_COUPON
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.SET_CODE
-import xyz.ggeorge.fisesms.voice.AgentTools.Companion.SET_DNI
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.CHANGE_SETTING
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.CHECK_BALANCE
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.END
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.FIND_COUPON
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.NUMBER
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.OPEN_SCREEN
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_BALANCE
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_HISTORY
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_SETTINGS
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SEND_COUPON
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SET_CODE
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SET_DNI
+import xyz.ggeorge.agent.VoiceCredential
+import xyz.ggeorge.agent.VoiceToolResult
 
 class AgentToolsTest {
 

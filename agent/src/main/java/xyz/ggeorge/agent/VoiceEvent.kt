@@ -1,4 +1,4 @@
-package xyz.ggeorge.fisesms.voice
+package xyz.ggeorge.agent
 
 /** Lo que ocurre en una conversación. Puede llevar datos personales: no se registra en los logs. */
 sealed interface VoiceEvent {

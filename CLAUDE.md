@@ -6,7 +6,7 @@ App Android (Kotlin + Jetpack Compose) para que vendedores de GLP en Perú canje
 
 ```bash
 ./gradlew :app:assembleDebug      # APK en app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest       # tests unitarios de :app y :components (lo que corre el CI)
+./gradlew testDebugUnitTest       # tests unitarios de :app, :components y :agent (lo que corre el CI)
 ./gradlew :app:testDebugUnitTest --tests "xyz.ggeorge.fisesms.FiseViewModelTest"   # una sola clase
 ```
 
@@ -19,11 +19,12 @@ Para simular respuestas de FISE en el emulador, usa la skill `simular-sms-fise`.
 
 ## Módulos
 
-Dependencias: `:app` → `:components` → `:core`, y `:app` → `:core`. Nunca al revés.
+Dependencias: `:app` → `:components` → `:core`, `:app` → `:core` y `:app` → `:agent`. Nunca al revés, y `:agent` no depende de ningún otro.
 
 - `:core`: dominio sin Android (`Fise`, `SMS`, estados, `FiseRegex`). Nada de `android.*` ni Timber aquí.
 - `:components`: composables reutilizables, cámara (`camera/`) y tema (paquete `xyz.ggeorge.theme`). No conoce Room, DataStore ni los ViewModels: recibe estado y callbacks.
-- `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones), `voice/` (agente de voz: contrato, herramientas y audio; solo `voice/gemini/` conoce al proveedor).
+- `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones), `agent/` (lo que el agente de voz sabe hacer en esta app: herramientas, instrucciones y estado).
+- `:agent`: motor de conversación por voz (paquete `xyz.ggeorge.agent`): contrato (`VoiceAgent`, `VoiceSession`, `VoiceEvent`, `VoiceTool`), `audio/` (micrófono y altavoz) y `gemini/`, lo único que conoce al proveedor. No sabe nada de FISE ni lee la clave: `FiseSMSApp` se la pasa.
 - `buildSrc`: versionado y lectura de secretos para Gradle.
 
 No hay framework de inyección: `FiseSMSApp` crea las dependencias y `MainActivity` las pasa a los ViewModels con factories.
@@ -76,7 +77,7 @@ La usan personas mayores: textos grandes, lo importante primero (si ingresó din
 
 ## Agente de voz
 
-Maneja la app conversando: registra y envía vales, consulta el saldo, lee el historial, cambia ajustes y abre pantallas. Es autónomo a propósito: decide él cuándo enviar, sin confirmación obligatoria.
+El motor está en `:agent` y lo propio de FISE en `agent/` de `:app`. Maneja la app conversando: registra y envía vales, consulta el saldo, lee el historial, cambia ajustes y abre pantallas. Es autónomo a propósito: decide él cuándo enviar, sin confirmación obligatoria.
 
 - `AgentTools` es todo lo que puede hacer. No ejecuta nada en la app: emite un `AgentRequest` y `AgentOverlay` lo cumple con las mismas funciones que los botones (`sendCoupon()`, `checkBalance()`…). No dupliques el envío. Solo comprueba hechos: números completos, vale no canjeado ya aquí y un solo envío a la vez.
 - **Los números los manda el formulario**, no el modelo. `enviar_vale` no recibe números. Valida el largo antes de `onDniChange`/`onCodeChange`, que recortan lo que sobra: 9 dígitos pasarían por un DNI.
@@ -89,7 +90,7 @@ Maneja la app conversando: registra y envía vales, consulta el saldo, lee el hi
 
 ### Cómo cambiar de proveedor de voz
 
-1. Crea `voice/<proveedor>/` con una clase que implemente `VoiceAgent`: su `audioFormat` y una `VoiceSession` que traduzca sus mensajes a `VoiceEvent` y los `VoiceTool` a su esquema. Las herramientas deben bloquear la respuesta hasta `respondToTool`.
+1. Crea en `:agent` el paquete `<proveedor>/` con una clase que implemente `VoiceAgent`: su `audioFormat` y una `VoiceSession` que traduzca sus mensajes a `VoiceEvent` y los `VoiceTool` a su esquema. Las herramientas deben bloquear la respuesta hasta `respondToTool`.
 2. Separa la conversión de mensajes en una clase pura y pruébala con ejemplos, como `GeminiMessages`.
 3. Cambia la línea de `FiseSMSApp.voiceAgent` y el campo de `BuildConfig`. Para usar tokens temporales basta otro `VoiceCredentialProvider`.
 

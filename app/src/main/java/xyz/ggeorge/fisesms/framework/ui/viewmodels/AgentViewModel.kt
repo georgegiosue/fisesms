@@ -29,19 +29,19 @@ import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
 import xyz.ggeorge.fisesms.framework.ui.state.AgentProblem
 import xyz.ggeorge.fisesms.framework.ui.state.AgentStatus
 import xyz.ggeorge.fisesms.framework.ui.state.AgentUiState
-import xyz.ggeorge.fisesms.voice.APP_NOTICE
-import xyz.ggeorge.fisesms.voice.AgentRequest
-import xyz.ggeorge.fisesms.voice.AgentSetting
-import xyz.ggeorge.fisesms.voice.AgentState
-import xyz.ggeorge.fisesms.voice.AgentTools
-import xyz.ggeorge.fisesms.voice.VoiceAgent
-import xyz.ggeorge.fisesms.voice.VoiceCloseReason
-import xyz.ggeorge.fisesms.voice.VoiceEvent
-import xyz.ggeorge.fisesms.voice.VoiceSession
-import xyz.ggeorge.fisesms.voice.VoiceSessionConfig
-import xyz.ggeorge.fisesms.voice.audio.VoiceAudio
-import xyz.ggeorge.fisesms.voice.audio.VoiceAudioException
-import xyz.ggeorge.fisesms.voice.agentInstructions
+import xyz.ggeorge.fisesms.agent.APP_NOTICE
+import xyz.ggeorge.fisesms.agent.AgentRequest
+import xyz.ggeorge.fisesms.agent.AgentSetting
+import xyz.ggeorge.fisesms.agent.AgentState
+import xyz.ggeorge.fisesms.agent.AgentTools
+import xyz.ggeorge.agent.VoiceAgent
+import xyz.ggeorge.agent.VoiceCloseReason
+import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceSession
+import xyz.ggeorge.agent.VoiceSessionConfig
+import xyz.ggeorge.agent.audio.VoiceAudio
+import xyz.ggeorge.agent.audio.VoiceAudioException
+import xyz.ggeorge.fisesms.agent.agentInstructions
 
 /**
  * Conversación con el agente. No envía SMS ni conoce a los demás ViewModels: el agente pide cosas con

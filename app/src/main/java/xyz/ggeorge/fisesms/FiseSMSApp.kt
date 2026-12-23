@@ -11,9 +11,9 @@ import xyz.ggeorge.fisesms.data.database.AppDatabase
 import xyz.ggeorge.fisesms.data.settings.SettingsRepository
 import xyz.ggeorge.fisesms.framework.logger.ReleaseTree
 import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
-import xyz.ggeorge.fisesms.voice.VoiceAgent
-import xyz.ggeorge.fisesms.voice.VoiceCredential
-import xyz.ggeorge.fisesms.voice.gemini.GeminiVoiceAgent
+import xyz.ggeorge.agent.VoiceAgent
+import xyz.ggeorge.agent.VoiceCredential
+import xyz.ggeorge.agent.gemini.GeminiVoiceAgent
 
 class FiseSMSApp : Application() {
 

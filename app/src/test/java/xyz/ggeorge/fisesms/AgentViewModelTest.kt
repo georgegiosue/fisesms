@@ -28,14 +28,14 @@ import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.AgentViewModel
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.agent.lastSentences
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
-import xyz.ggeorge.fisesms.voice.APP_NOTICE
-import xyz.ggeorge.fisesms.voice.AgentRequest
-import xyz.ggeorge.fisesms.voice.AgentState
-import xyz.ggeorge.fisesms.voice.FakeVoiceAgent
-import xyz.ggeorge.fisesms.voice.FakeVoiceAudio
-import xyz.ggeorge.fisesms.voice.VoiceCloseReason
-import xyz.ggeorge.fisesms.voice.VoiceEvent
-import xyz.ggeorge.fisesms.voice.audio.VoiceAudioException
+import xyz.ggeorge.fisesms.agent.APP_NOTICE
+import xyz.ggeorge.fisesms.agent.AgentRequest
+import xyz.ggeorge.fisesms.agent.AgentState
+import xyz.ggeorge.fisesms.agent.FakeVoiceAgent
+import xyz.ggeorge.fisesms.agent.FakeVoiceAudio
+import xyz.ggeorge.agent.VoiceCloseReason
+import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.audio.VoiceAudioException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgentViewModelTest {
