@@ -1,0 +1,274 @@
+package xyz.ggeorge.fisesms.voice
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import xyz.ggeorge.fisesms.FakeFiseDao
+import xyz.ggeorge.fisesms.data.FiseRepository
+import xyz.ggeorge.fisesms.data.entities.BalanceEntity
+import xyz.ggeorge.fisesms.data.entities.FiseEntity
+import xyz.ggeorge.fisesms.data.settings.AppSettings
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.CHANGE_SETTING
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.CHECK_BALANCE
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.END
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.FIND_COUPON
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.NUMBER
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.OPEN_SCREEN
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.READ_BALANCE
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.READ_HISTORY
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.READ_SETTINGS
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.SEND_COUPON
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.SET_CODE
+import xyz.ggeorge.fisesms.voice.AgentTools.Companion.SET_DNI
+
+class AgentToolsTest {
+
+    private val dao = FakeFiseDao()
+    private val settings = MutableStateFlow(AppSettings())
+    private val saved = mutableListOf<Pair<AgentSetting, String>>()
+    private val requests = mutableListOf<AgentRequest>()
+    private val sent get() = requests.filterIsInstance<AgentRequest.SendCoupon>()
+    private var sims: Map<Int, Int>? = mapOf(1 to 7)
+    private val tools = AgentTools(
+        FiseRepository(dao), settings, { setting, value -> saved += setting to value },
+        { sims }, { requests += it }, now = { NOW }
+    )
+    private val state get() = tools.state.value
+
+    private suspend fun call(name: String, vararg args: Pair<String, String>) = tools.execute(name, mapOf(*args))
+    private suspend fun setDni(number: String) = call(SET_DNI, NUMBER to number)
+    private suspend fun setCode(number: String) = call(SET_CODE, NUMBER to number)
+    private suspend fun change(setting: String, value: String) =
+        call(CHANGE_SETTING, AgentTools.SETTING to setting, AgentTools.VALUE to value)
+
+    @Test
+    fun `la herramienta que envia no recibe numeros`() {
+        assertEquals(11, tools.tools.map { it.name }.distinct().size)
+        assertTrue(tools.tools.single { it.name == SEND_COUPON }.parameters.isEmpty())
+    }
+
+    @Test
+    fun `todas las herramientas anunciadas existen`() = runTest {
+        tools.tools.forEach {
+            assertFalse(it.name, call(it.name).data["error"].orEmpty().startsWith("No existe"))
+        }
+    }
+
+    @Test
+    fun `envia por su cuenta en cuanto los dos numeros estan completos`() = runTest {
+        assertEquals("Falta el DNI y el número del vale.", call(SEND_COUPON).data["error"])
+        setDni(DNI)
+        setCode("517146")
+        assertEquals("Falta el número del vale.", call(SEND_COUPON).data["error"])
+        assertTrue(sent.isEmpty())
+
+        setCode(CODE)
+        assertTrue(call(SEND_COUPON).isSuccess)
+        assertEquals(listOf(AgentRequest.SendCoupon(state.coupon)), sent)
+    }
+
+    @Test
+    fun `no envia un vale que ya se canjeo aqui`() = runTest {
+        dao.upsert(FiseEntity(CODE, DNI, 20.0, processedTimestamp = (NOW / 1000).toString()))
+        setDni(DNI)
+        setCode(CODE)
+        listOf(call(SEND_COUPON), call(FIND_COUPON, NUMBER to CODE)).forEach {
+            assertEquals("sí", it.data["ya_canjeado"])
+            assertEquals("S/ 20.00", it.data["monto"])
+            assertTrue(it.data.getValue("fecha").startsWith("Hoy"))
+        }
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `mientras espera la respuesta no cambia nada ni envia otra vez`() = runTest {
+        setDni(DNI)
+        setCode(CODE)
+        val result = call(SEND_COUPON)
+        assertEquals(result, call(SEND_COUPON))
+        assertEquals(result, setDni("27152816"))
+        assertEquals(DNI, state.dni)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `con el resultado queda listo para otro vale, o para corregir el mismo`() = runTest {
+        setDni(DNI)
+        setCode(CODE)
+        call(SEND_COUPON)
+        tools.onCouponResolved(keepNumbers = true)
+        assertEquals(AgentState(DNI, CODE), state)
+
+        setDni("27152816")
+        call(SEND_COUPON)
+        assertEquals(2, sent.size)
+        tools.onCouponResolved(keepNumbers = false)
+        assertEquals(AgentState(), state)
+        // También en el formulario: con el código viejo se podrían mezclar dos vales.
+        assertEquals(AgentRequest.FillForm("", ""), requests.last())
+    }
+
+    @Test
+    fun `corrige un DNI y dice como leerlo`() = runTest {
+        setDni("27152814")
+        val result = setDni("27 15 28 16")
+
+        assertEquals("27152816", state.dni)
+        assertEquals(
+            VoiceToolResult(
+                true,
+                mapOf("guardado" to "27152816", "como_leerlo" to "27 15 28 16", "falta" to "el número del vale")
+            ),
+            result
+        )
+        assertEquals(AgentRequest.FillForm("27152816", ""), requests.last())
+    }
+
+    @Test
+    fun `rechaza un DNI de 7 o 9 digitos y conserva el anterior`() = runTest {
+        setDni(DNI)
+        listOf("2715281" to "7", "271528149" to "9").forEach { (number, digits) ->
+            val result = setDni(number)
+            assertFalse(result.isSuccess)
+            assertEquals(digits, result.data["digitos_recibidos"])
+            assertEquals(DNI, result.data["guardado"])
+            assertEquals(DNI, state.dni)
+        }
+    }
+
+    @Test
+    fun `rechaza lo que no son digitos o no llega`() = runTest {
+        assertFalse(setDni("2715281O").isSuccess)
+        // Ocho dígitos, pero con algo que no se entendió en medio.
+        assertFalse(setDni("2715x2814").isSuccess)
+        val missing = tools.execute(SET_DNI, emptyMap())
+        assertEquals("0", missing.data["digitos_recibidos"])
+        assertNull(missing.data["guardado"])
+        assertEquals(AgentState(), state)
+    }
+
+    @Test
+    fun `acepta un vale con guiones`() = runTest {
+        val result = setCode("05-05-25-517146–2")
+        assertEquals(CODE, state.code)
+        assertEquals("05-05-25-517146-2", result.data["como_leerlo"])
+    }
+
+    @Test
+    fun `rechaza un vale de 6 digitos`() = runTest {
+        val result = setCode("517146")
+        assertFalse(result.isSuccess)
+        assertEquals("6", result.data["digitos_recibidos"])
+        assertEquals("", state.code)
+    }
+
+    @Test
+    fun `lo que el usuario escribe a mano tambien cuenta, si esta completo`() = runTest {
+        setDni(DNI)
+        tools.onFormChange("27152816", CODE)
+        assertEquals(AgentState("27152816", CODE), state)
+        tools.onFormChange("2715281", CODE)
+        assertEquals("Falta el DNI.", call(SEND_COUPON).data["error"])
+    }
+
+    @Test
+    fun `repetir una llamada no cambia nada`() = runTest {
+        assertEquals(setDni(DNI), setDni(DNI))
+        assertEquals(setCode(CODE), setCode(CODE))
+        assertEquals(AgentState(DNI, CODE), state)
+    }
+
+    @Test
+    fun `lee el ultimo saldo sin gastar un SMS y consulta uno nuevo una sola vez`() = runTest {
+        assertFalse(call(READ_BALANCE).isSuccess)
+        dao.insertBalance(BalanceEntity(200.51, timestamp = NOW))
+        val result = call(READ_BALANCE)
+        assertEquals("S/ 200.51", result.data["saldo"])
+        assertTrue(result.data.getValue("fecha").startsWith("Hoy"))
+        assertEquals(listOf<AgentRequest>(AgentRequest.OpenScreen(AppScreen.PROCESS)), requests)
+
+        call(CHECK_BALANCE)
+        call(CHECK_BALANCE)
+        assertEquals(1, requests.count { it == AgentRequest.CheckBalance })
+    }
+
+    @Test
+    fun `resume el historial sin dar los DNI`() = runTest {
+        dao.upsert(FiseEntity(CODE, DNI, 20.0, processedTimestamp = (NOW / 1000).toString()))
+        dao.upsert(FiseEntity("0505255171463", DNI, 16.0, processedTimestamp = (NOW / 1000 - 5 * 86_400).toString()))
+        val data = call(READ_HISTORY).data
+        assertEquals("1", data["canjeados_hoy"])
+        assertEquals("S/ 20.00", data["total_hoy"])
+        assertEquals("2", data["canjeados_en_total"])
+        assertTrue(data.getValue("ultimos").contains("05-05-25-517146-2"))
+        assertFalse(data.values.any { DNI in it })
+        assertEquals("no consta en este teléfono", call(FIND_COUPON, NUMBER to "0505255171469").data["ya_canjeado"])
+    }
+
+    @Test
+    fun `cambia los ajustes con las mismas reglas que su pantalla`() = runTest {
+        assertTrue(change("alias", "ah 02").isSuccess)
+        assertTrue(change("numero_de_servicio", "55 555").isSuccess)
+        assertTrue(change("mi_dni_o_ruc", "10271528149").isSuccess)
+        assertTrue(change("saldo_tras_canje", "Sí").isSuccess)
+        assertTrue(change("sim", "1").isSuccess)
+        assertTrue(change("sim", "predeterminada").isSuccess)
+        val expected = listOf(
+            AgentSetting.ALIAS to "ah02",
+            AgentSetting.SERVICE_NUMBER to "55555",
+            AgentSetting.MY_DOCUMENT to "10271528149",
+            AgentSetting.BALANCE_AFTER_REDEEM to "true",
+            AgentSetting.SIM to "7",
+            AgentSetting.SIM to "-1"
+        )
+        assertEquals(expected, saved)
+
+        listOf(
+            "alias" to "", "alias" to "demasiadolargo", "numero_de_servicio" to "5555x", "mi_dni_o_ruc" to "123",
+            "saldo_tras_canje" to "quizá", "sim" to "2", "tema" to "oscuro"
+        ).forEach { (setting, value) -> assertFalse("$setting=$value", change(setting, value).isSuccess) }
+        sims = null
+        assertTrue(change("sim", "1").data.getValue("error").contains("permiso"))
+        assertEquals(expected, saved)
+    }
+
+    @Test
+    fun `lee los ajustes`() = runTest {
+        settings.value = AppSettings(alias = "ah09", simSubscriptionId = 7)
+        val data = call(READ_SETTINGS).data
+        assertEquals("ah09", data["alias"])
+        assertEquals("1", data["sim"])
+        assertEquals("no", data["saldo_tras_canje"])
+    }
+
+    @Test
+    fun `abre pantallas y sale`() = runTest {
+        assertFalse(call(OPEN_SCREEN, AgentTools.SCREEN to "banco").isSuccess)
+        call(OPEN_SCREEN, AgentTools.SCREEN to "Historial")
+        call(END)
+        assertEquals(listOf(AgentRequest.OpenScreen(AppScreen.HISTORY), AgentRequest.End), requests)
+    }
+
+    @Test
+    fun `una herramienta desconocida no rompe la conversacion`() = runTest {
+        assertFalse(call("enviar_sms").isSuccess)
+        assertEquals(AgentState(), state)
+    }
+
+    @Test
+    fun `la credencial no sale en los logs`() {
+        listOf(VoiceCredential.ApiKey("secreta"), VoiceCredential.TemporaryToken("secreta")).forEach {
+            assertFalse("$it".contains("secreta"))
+        }
+    }
+
+    private companion object {
+        const val DNI = "27152814"
+        const val CODE = "0505255171462"
+        const val NOW = 1_766_500_000_000L
+    }
+}

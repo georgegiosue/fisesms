@@ -117,6 +117,12 @@ class GeminiMessagesTest {
     }
 
     @Test
+    fun `un aviso de la app viaja como texto`() {
+        val message = Json.parseToJsonElement(GeminiMessages.text("Vale \"procesado\""))
+        assertEquals("Vale \"procesado\"", message["realtimeInput"]["text"].text)
+    }
+
+    @Test
     fun `explica por que se cerro`() {
         assertEquals(
             VoiceCloseReason.SESSION_EXPIRED,

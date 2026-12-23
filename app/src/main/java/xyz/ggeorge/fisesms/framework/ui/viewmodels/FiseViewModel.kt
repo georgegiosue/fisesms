@@ -122,10 +122,7 @@ class FiseViewModel(
         if (reply is Fise.Processed && reply.dni == dni && reply.code == code) clearForm()
     }
 
-    private fun clearForm() {
-        onDniChange("")
-        onCodeChange("")
-    }
+    private fun clearForm() = fillForm("", "")
 
     private fun observeBalance() {
         viewModelScope.launch {
@@ -155,6 +152,11 @@ class FiseViewModel(
     fun onCodeChange(value: String) {
         code = Fise.ToSend.sanitizeCode(value)
         savedState[CODE_KEY] = code
+    }
+
+    fun fillForm(dni: String, code: String) {
+        onDniChange(dni)
+        onCodeChange(code)
     }
 
     fun sendCoupon() {

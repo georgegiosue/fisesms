@@ -88,6 +88,10 @@ internal object GeminiMessages {
         }
     }.toString()
 
+    fun text(text: String): String = buildJsonObject {
+        putJsonObject("realtimeInput") { put("text", text) }
+    }.toString()
+
     fun toolResponse(call: VoiceEvent.ToolCall, result: VoiceToolResult): String = buildJsonObject {
         putJsonObject("toolResponse") {
             putJsonArray("functionResponses") {

@@ -31,7 +31,6 @@ import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
 import xyz.ggeorge.fisesms.framework.ui.state.ScanState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
-import xyz.ggeorge.fisesms.interactors.abstraction.ISMSManager
 import xyz.ggeorge.fisesms.interactors.abstraction.SmsSendException
 import java.util.Date
 
@@ -297,15 +296,5 @@ class FiseViewModelTest {
         val vm = viewModel()
         vm.scanCoupon(null)
         assertTrue(vm.uiState.value.scan is ScanState.Failed)
-    }
-
-    private class FakeSmsManager : ISMSManager {
-        val sent = mutableListOf<Pair<SMS, Int>>()
-        var confirmation: CompletableDeferred<Unit>? = null
-
-        override suspend fun send(sms: SMS, subscriptionId: Int) {
-            sent += sms to subscriptionId
-            confirmation?.await()
-        }
     }
 }

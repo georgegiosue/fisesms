@@ -29,6 +29,9 @@ interface VoiceSession {
      */
     fun sendAudio(pcm: ByteArray)
 
+    /** Le cuenta algo al modelo sin que lo diga el usuario. No hace nada si la sesión no está lista. */
+    fun sendText(text: String)
+
     /** Responde a [call]. No hace nada si la sesión ya se cerró. */
     fun respondToTool(call: VoiceEvent.ToolCall, result: VoiceToolResult)
 

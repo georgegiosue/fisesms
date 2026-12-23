@@ -26,6 +26,9 @@ fun friendlyDate(millis: Long, now: Long = System.currentTimeMillis()): String {
     return "${recentDay(date, now) ?: formatDate(date, DATE)}, ${formatDate(date, TIME)}"
 }
 
+fun isSameDay(first: Long, second: Long): Boolean =
+    formatDate(Date(first), DATE) == formatDate(Date(second), DATE)
+
 private fun recentDay(date: Date, now: Long): String? = when (formatDate(date, DATE)) {
     formatDate(Date(now), DATE) -> "Hoy"
     formatDate(Date(now - TimeUnit.DAYS.toMillis(1)), DATE) -> "Ayer"

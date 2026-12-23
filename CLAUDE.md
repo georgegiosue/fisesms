@@ -23,7 +23,7 @@ Dependencias: `:app` → `:components` → `:core`, y `:app` → `:core`. Nunca 
 
 - `:core`: dominio sin Android (`Fise`, `SMS`, estados, `FiseRegex`). Nada de `android.*` ni Timber aquí.
 - `:components`: composables reutilizables, cámara (`camera/`) y tema (paquete `xyz.ggeorge.theme`). No conoce Room, DataStore ni los ViewModels: recibe estado y callbacks.
-- `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones), `voice/` (contrato del agente de voz y sus herramientas, sin nombrar a ningún proveedor; ninguna herramienta envía un SMS).
+- `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones), `voice/` (agente de voz: contrato, herramientas y audio; solo `voice/gemini/` conoce al proveedor).
 - `buildSrc`: versionado y lectura de secretos para Gradle.
 
 No hay framework de inyección: `FiseSMSApp` crea las dependencias y `MainActivity` las pasa a los ViewModels con factories.
@@ -60,7 +60,7 @@ Otros avisos de FISE también empiezan por "El", así que no clasifiques por pre
 ## Ajustes y permisos
 
 - `SettingsRepository` (DataStore `settings`) es la única fuente de alias (por defecto `ah01`), número de servicio (`55555`), SIM (`-1` = la predeterminada del sistema), DNI o RUC del usuario (vacío si no lo indicó), el interruptor del escáner y "Consultar saldo tras cada canje" (apagado por defecto). Este último lo ejecuta `SmsReceiver`, para que funcione con la app cerrada, y cuesta un SMS más por vale. No escribas esos valores a mano en otro sitio ni renombres las claves: los usuarios perderían su configuración.
-- No hay diálogo propio de permisos al arrancar. Cada permiso se pide con el diálogo nativo al usarlo: SMS y notificaciones al enviar o consultar saldo, cámara al activar el escáner, estado del teléfono al abrir el selector de SIM. Si está denegado permanentemente, un snackbar lleva a los ajustes del sistema.
+- No hay diálogo propio de permisos al arrancar. Cada permiso se pide con el diálogo nativo al usarlo: SMS y notificaciones al enviar o consultar saldo, cámara al activar el escáner, micrófono al abrir el agente, estado del teléfono al abrir el selector de SIM. Si está denegado permanentemente, un snackbar lleva a los ajustes del sistema.
 
 ## Resultado de un envío
 
@@ -71,14 +71,35 @@ La usan personas mayores: textos grandes, lo importante primero (si ingresó din
 - Muchas veces el usuario no recuerda si ya canjeó un vale. Si está en el historial de este teléfono, `FiseViewModel` avisa sin gastar un SMS (`AlreadyRedeemed`). Si responde FISE, `FiseAgent` saca el DNI del RUC que cierra el SMS (`10` + DNI + dígito verificador) y se compara con "Mi DNI o RUC" de Ajustes, que también se guarda tocando "El DNI … es mío" en el resultado.
 - El confeti sale solo la primera vez que se ve un canje (`isResultNew`): al repasar un vale viejo haría pensar que volvió a ingresar dinero.
 - `FiseVoucher` (`:components`) dibuja el vale de papel y cuenta ahí toda la espera, sin barras ni círculos de carga: flota al enviarse, un recuadro va del código al DNI mientras lo revisa el Banco de la Nación y, con la respuesta, se escribe la fecha a mano junto al DNI, como hacen los agentes. `VoucherMark` es la etiqueta con el resultado: verde solo si ingresó dinero, rojo solo si hay algo que corregir y gris para lo demás. El mismo dibujo se usa en Procesar y en Historial > Vales. Los números van en una línea para poder compararlos con el original.
-- Diseño: sobrio, letra Roboto, un solo botón principal (siempre azul y en una línea, `ButtonLabel`) y color solo en la etiqueta del vale y en el monto. La paleta es fija (`SignalColors` y `Theme.kt`), sin colores dinámicos. El papel es claro también en modo oscuro.
+- Diseño: sobrio, letra Roboto, un solo botón principal (siempre azul y en una línea, `ButtonLabel`) y color solo en la etiqueta del vale y en el monto. La única excepción es el agente: su esfera (`SignalOrb`), el borde luminoso (`VoiceEdgeGlow`) y el globo con lo que dice (`SpeechBubble`), en una misma familia de azules claros. La paleta es fija (`SignalColors` y `Theme.kt`), sin colores dinámicos. El papel es claro también en modo oscuro.
 - Comprueba los cambios en una pantalla de 360x640 dp y con la letra del sistema al 150 %.
+
+## Agente de voz
+
+Maneja la app conversando: registra y envía vales, consulta el saldo, lee el historial, cambia ajustes y abre pantallas. Es autónomo a propósito: decide él cuándo enviar, sin confirmación obligatoria.
+
+- `AgentTools` es todo lo que puede hacer. No ejecuta nada en la app: emite un `AgentRequest` y `AgentOverlay` lo cumple con las mismas funciones que los botones (`sendCoupon()`, `checkBalance()`…). No dupliques el envío. Solo comprueba hechos: números completos, vale no canjeado ya aquí y un solo envío a la vez.
+- **Los números los manda el formulario**, no el modelo. `enviar_vale` no recibe números. Valida el largo antes de `onDniChange`/`onCodeChange`, que recortan lo que sobra: 9 dígitos pasarían por un DNI.
+- El resultado se le cuenta al modelo con `VoiceSession.sendText`, con los textos de `transactionOutcome`. Nunca le pases el texto crudo de un SMS: es de fuera, y él puede actuar.
+- `AgentViewModel` no conoce a los demás ViewModels; los une `AgentOverlay`. Hasta `onStarted`, el estado que llega es el del vale anterior y no se cuenta.
+- Interfaz: solo la esfera, que flota sin mover la app, y los subtítulos. No añadas etiquetas ni botones: el estado se ve en el movimiento y se dice en palabras al lector de pantalla. Se termina tocándola o con "Parar", en la barra.
+- La sesión se cierra a los 3 minutos, al salir de la app o con una llamada. No hay servicio en segundo plano.
+- Ni DNI, ni vale, ni transcripciones, ni audio, ni la URL de conexión (lleva la clave) van a logs o a disco.
+- Clave: `GEMINI_API_KEY` por variable de entorno o `local.properties`, solo en `debug`; en `release` va siempre vacía. Sin clave no aparece la pestaña "Agente" y todo compila igual. El nivel gratuito puede usar lo que se dice para mejorar sus productos: prueba con datos ficticios.
+
+### Cómo cambiar de proveedor de voz
+
+1. Crea `voice/<proveedor>/` con una clase que implemente `VoiceAgent`: su `audioFormat` y una `VoiceSession` que traduzca sus mensajes a `VoiceEvent` y los `VoiceTool` a su esquema. Las herramientas deben bloquear la respuesta hasta `respondToTool`.
+2. Separa la conversión de mensajes en una clase pura y pruébala con ejemplos, como `GeminiMessages`.
+3. Cambia la línea de `FiseSMSApp.voiceAgent` y el campo de `BuildConfig`. Para usar tokens temporales basta otro `VoiceCredentialProvider`.
+
+Nada más debería cambiar: ni pantalla, ni audio, ni herramientas, ni instrucciones.
 
 ## Escáner (obsoleto)
 
 El modelo ya no se mantiene. El código se conserva marcado con `@Deprecated`, apagado por defecto y escondido en Ajustes > Configuración avanzada. No lo borres ni lo amplíes.
 
-"Escanear vale con la cámara" (`RealtimeVision` en el código) no procesa nada en el dispositivo: toma una foto, la comprime y la sube a una API propia (`data/api/`, `POST /inference`), que devuelve DNI y vale para rellenar el formulario. Es lo único de la app que usa Internet. `InferenceCouponFiseAnalyzer` es un esqueleto vacío.
+"Escanear vale con la cámara" (`RealtimeVision` en el código) no procesa nada en el dispositivo: toma una foto, la comprime y la sube a una API propia (`data/api/`, `POST /inference`), que devuelve DNI y vale para rellenar el formulario. Junto con el agente de voz, es lo único de la app que usa Internet. `InferenceCouponFiseAnalyzer` es un esqueleto vacío.
 
 ## Versionado, firma y publicación
 

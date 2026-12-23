@@ -43,6 +43,12 @@ data class TransactionOutcome(
     val unknownAgent: FiseAgent? = null
 )
 
+/** El resultado en una frase corrida, para que el agente lo cuente igual que la pantalla. */
+fun TransactionOutcome.asText(): String = (
+        listOfNotNull(title, amount?.let { "Ingresaron ${formatSoles(it)}" }, message.takeIf { amount == null }) +
+                facts.map { "${it.label}: ${it.value}" }
+        ).joinToString(". ")
+
 /**
  * Devuelve null mientras no haya nada que contar.
  *

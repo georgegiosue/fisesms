@@ -134,6 +134,10 @@ private class GeminiVoiceSession(
         if (socket.queueSize() < MAX_QUEUED_BYTES) socket.send(GeminiMessages.audio(pcm))
     }
 
+    override fun sendText(text: String) {
+        readySocket?.send(GeminiMessages.text(text))
+    }
+
     override fun respondToTool(call: VoiceEvent.ToolCall, result: VoiceToolResult) {
         readySocket?.send(GeminiMessages.toolResponse(call, result))
     }

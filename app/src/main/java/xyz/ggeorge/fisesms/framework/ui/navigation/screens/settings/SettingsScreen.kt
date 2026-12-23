@@ -1,10 +1,8 @@
 package xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.telephony.SubscriptionInfo
-import android.telephony.SubscriptionManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import xyz.ggeorge.core.domain.FiseAgent
 import xyz.ggeorge.fisesms.data.settings.AppSettings
+import xyz.ggeorge.fisesms.framework.ui.lib.activeSims
 import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGate
 import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGranted
 import xyz.ggeorge.fisesms.framework.ui.lib.showPermissionDenied
@@ -111,7 +110,7 @@ private fun SettingsScreen(
 
     val canReadSims = rememberPermissionGranted(Manifest.permission.READ_PHONE_STATE)
     val sims = remember(canReadSims, openDialog) {
-        if (canReadSims) activeSims(context) else emptyList()
+        activeSims(context).orEmpty()
     }
 
     val withPhoneState = rememberPermissionGate(
@@ -232,11 +231,6 @@ private fun SettingsScreen(
         null -> {}
     }
 }
-
-@SuppressLint("MissingPermission") // Solo se llama con READ_PHONE_STATE concedido.
-private fun activeSims(context: Context): List<SubscriptionInfo> =
-    @Suppress("DEPRECATION")
-    SubscriptionManager.from(context).activeSubscriptionInfoList.orEmpty()
 
 private fun SubscriptionInfo.label() = "SIM ${simSlotIndex + 1} — $carrierName"
 
