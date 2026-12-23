@@ -64,23 +64,29 @@ fun FiseCard(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = fise.code,
+                text = Fise.ToSend.formatCode(fise.code),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.15.sp
             )
             Text(
-                text = "DNI: ${fise.dni}  ·  ${fise.amountLabel}",
-                fontSize = 14.sp,
+                text = "DNI: ${fise.dni}",
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = processedDate,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        Text(
+            text = fise.amountLabel,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

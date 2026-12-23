@@ -43,6 +43,7 @@ import java.util.concurrent.Executors
  * Vista previa de la cámara con captura. [onPhotoCaptured] recibe null si la captura falla y se
  * llama desde el hilo principal.
  */
+@Deprecated("El modelo que lee los vales ya no se mantiene. Se conserva en Configuración avanzada.")
 @Composable
 fun CameraScreen(
     modifier: Modifier = Modifier,

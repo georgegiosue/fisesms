@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AirlineStops
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Tag
@@ -53,6 +56,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -138,11 +143,12 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        SettingsSection("FUNCIONES") {
+        AdvancedSection {
             SwitchRow(
                 icon = Icons.Filled.PhotoCamera,
                 title = "Escanear vale con la cámara",
-                description = "La foto se envía por Internet a un servidor que lee el DNI y el código.",
+                description = "Función sin mantenimiento: puede fallar o dejar de funcionar. " +
+                        "La foto se envía por Internet a un servidor que lee el DNI y el código.",
                 checked = settings.couponScanEnabled,
                 onCheckedChange = { enabled ->
                     if (enabled) withCamera { viewModel.setCouponScanEnabled(true) }
@@ -208,6 +214,40 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
     ) {
         Column { content() }
+    }
+}
+
+/** Cerrada por defecto: agrupa lo que la mayoría de usuarios no necesita tocar. */
+@Composable
+private fun AdvancedSection(content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics { stateDescription = if (expanded) "Abierta" else "Cerrada" }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Configuración avanzada",
+                    fontSize = 17.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = expanded) { content() }
+        }
     }
 }
 

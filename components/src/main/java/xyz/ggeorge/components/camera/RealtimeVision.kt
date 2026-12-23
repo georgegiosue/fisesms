@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
+@Deprecated("El modelo que lee los vales ya no se mantiene. Se conserva en Configuración avanzada.")
+@Suppress("DEPRECATION")
 @Composable
 fun RealtimeVision(
     modifier: Modifier = Modifier,

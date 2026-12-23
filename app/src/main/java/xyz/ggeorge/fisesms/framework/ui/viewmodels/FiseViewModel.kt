@@ -8,7 +8,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -16,10 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,7 +37,6 @@ import xyz.ggeorge.fisesms.data.entities.ProcessingResultEntity
 import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.state.CouponsState
 import xyz.ggeorge.fisesms.framework.ui.state.ScanState
-import xyz.ggeorge.fisesms.framework.ui.state.SortType
 import xyz.ggeorge.fisesms.interactors.abstraction.ISMSManager
 import xyz.ggeorge.fisesms.interactors.abstraction.SmsSendException
 import xyz.ggeorge.fisesms.interactors.implementation.FiseStateResolver
@@ -46,12 +44,12 @@ import java.io.File
 
 data class Balance(val label: String, val updatedAt: Long)
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class FiseViewModel(
     private val fiseDao: FiseDao,
     private val settings: Flow<AppSettings>,
     private val smsManager: ISMSManager,
     private val savedState: SavedStateHandle,
+    @Suppress("DEPRECATION")
     private val readCoupon: suspend (File) -> CouponReading = ::readCouponFromImage,
 ) : ViewModel() {
 
@@ -82,6 +80,10 @@ class FiseViewModel(
     private val _fiseError = MutableStateFlow(FiseError(""))
     val fiseError: StateFlow<FiseError> = _fiseError.asStateFlow()
 
+    /** El resultado ocupa toda la pantalla hasta que el usuario lo cierra. */
+    private val _isResultOpen = MutableStateFlow(false)
+    val isResultOpen: StateFlow<Boolean> = _isResultOpen.asStateFlow()
+
     private val _balance = MutableStateFlow<Balance?>(null)
     val balance: StateFlow<Balance?> = _balance.asStateFlow()
 
@@ -94,15 +96,8 @@ class FiseViewModel(
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
 
-    private val sortType = MutableStateFlow(SortType.PROCESS_TIMESTAMP_DESC)
-
-    val state: StateFlow<CouponsState> = sortType
-        .flatMapLatest { sort ->
-            when (sort) {
-                SortType.PROCESS_TIMESTAMP_ASC -> fiseDao.getAllOrderedByProcessedTimestampAsc()
-                SortType.PROCESS_TIMESTAMP_DESC -> fiseDao.getAllOrderedByProcessedTimestampDesc()
-            }.map { CouponsState(coupons = it, sortType = sort, isLoading = false) }
-        }
+    val state: StateFlow<CouponsState> = fiseDao.getAllOrderedByProcessedTimestampDesc()
+        .map { CouponsState(coupons = it, isLoading = false) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CouponsState())
 
     private var couponReplyTimeout: Job? = null
@@ -119,8 +114,12 @@ class FiseViewModel(
         viewModelScope.launch {
             fiseDao.observeResult(ProcessingResultEntity.COUPON_ID)
                 .distinctUntilChanged()
-                .filterNotNull()
-                .collect(::onCouponReply)
+                .collectIndexed { index, reply ->
+                    if (reply == null) return@collectIndexed
+                    onCouponReply(reply)
+                    // La primera emisión es lo que ya estaba guardado: no se abre sola.
+                    if (index > 0) openResult()
+                }
         }
     }
 
@@ -162,6 +161,14 @@ class FiseViewModel(
         }
     }
 
+    fun openResult() {
+        _isResultOpen.value = true
+    }
+
+    fun closeResult() {
+        _isResultOpen.value = false
+    }
+
     fun onDniChange(value: String) {
         dni = Fise.ToSend.sanitizeDni(value)
         savedState[DNI_KEY] = dni
@@ -179,6 +186,7 @@ class FiseViewModel(
         // Se cambia antes de lanzar la corrutina para que un doble toque no envíe dos SMS.
         _processState.value = ProcessState.SENDING_COUPON
         _lastFiseSent.value = coupon
+        openResult()
         couponReplyTimeout?.cancel()
 
         viewModelScope.launch {
@@ -193,6 +201,7 @@ class FiseViewModel(
                 couponReplyTimeout = viewModelScope.launch {
                     delay(REPLY_TIMEOUT_MS)
                     _processState.value = ProcessState.NO_RESPONSE
+                    openResult()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -200,6 +209,7 @@ class FiseViewModel(
                 if (_processState.value != ProcessState.SENDING_COUPON) return@launch
                 _fiseError.value = FiseError(userMessage(e))
                 _processState.value = ProcessState.ERROR_PROCESSING_COUPON
+                openResult()
             }
         }
     }
@@ -245,6 +255,7 @@ class FiseViewModel(
     }
 
     /** Rellena el formulario con lo que se lea de la foto; [imagePath] es null si la captura falló. */
+    @Deprecated("El modelo que lee los vales ya no se mantiene.")
     fun scanCoupon(imagePath: String?) {
         if (_scanState.value == ScanState.Reading) return
         if (imagePath == null) {

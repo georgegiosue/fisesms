@@ -9,6 +9,7 @@ import java.io.IOException
 data class CouponReading(val dni: String, val code: String)
 
 /** Envía la foto del vale al servidor y devuelve los textos que reconoció. */
+@Deprecated("El modelo que lee los vales ya no se mantiene. Se conserva en Configuración avanzada.")
 suspend fun readCouponFromImage(image: File): CouponReading {
     val body = image.asRequestBody("image/jpeg".toMediaTypeOrNull())
     val part = MultipartBody.Part.createFormData("file", image.name, body)

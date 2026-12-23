@@ -1,10 +1,15 @@
 package xyz.ggeorge.fisesms.framework.ui.activities
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -25,15 +30,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -44,15 +49,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import xyz.ggeorge.fisesms.FiseSMSApp
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.charts.Charts
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.charts.ChartsScreen
+import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.Process
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.ProcessScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.TransactionResultScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.Settings
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.SettingsScreen
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.Transactions
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.TransactionsScreen
-import xyz.ggeorge.fisesms.framework.ui.viewmodels.ChartsViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 import xyz.ggeorge.fisesms.interactors.implementation.SMSManager
@@ -73,8 +78,6 @@ private val tabs = listOf(
 
 class MainActivity : ComponentActivity() {
 
-    private val fiseDao by lazy { (application as FiseSMSApp).fiseDao }
-
     private val viewModel by viewModels<FiseViewModel> {
         viewModelFactory {
             initializer {
@@ -89,16 +92,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val chartsViewModel by viewModels<ChartsViewModel>(
-        factoryProducer = {
-            object : ViewModelProvider.Factory {
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ChartsViewModel(fiseDao) as T
-                }
-            }
-        }
-    )
-
     private val settingsViewModel by viewModels<SettingsViewModel> {
         viewModelFactory {
             initializer { SettingsViewModel((application as FiseSMSApp).settingsRepository) }
@@ -108,10 +101,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openResultIfRequested(intent)
         setContent {
             FisesmsTheme {
-                ActivityContent(viewModel, settingsViewModel, chartsViewModel)
+                ActivityContent(viewModel, settingsViewModel)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openResultIfRequested(intent)
+    }
+
+    private fun openResultIfRequested(intent: Intent) {
+        if (intent.getBooleanExtra(FiseNotificationHelper.EXTRA_OPEN_RESULT, false)) {
+            viewModel.openResult()
         }
     }
 }
@@ -119,15 +124,26 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ActivityContent(
     viewModel: FiseViewModel,
-    settingsViewModel: SettingsViewModel,
-    chartsViewModel: ChartsViewModel
+    settingsViewModel: SettingsViewModel
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val processState by viewModel.processState.collectAsState()
+    val result by viewModel.result.collectAsState()
+    val lastFiseSent by viewModel.lastFiseSent.collectAsState()
+    val fiseError by viewModel.fiseError.collectAsState()
+    val isResultOpen by viewModel.isResultOpen.collectAsState()
+    val outcome = remember(processState, result, lastFiseSent, fiseError) {
+        transactionOutcome(processState, result, lastFiseSent, fiseError)
+    }
+    val showResult = isResultOpen && outcome != null
+
     Scaffold(
+        // Con el resultado encima, el lector de pantalla no debe leer lo que queda debajo.
+        modifier = if (showResult) Modifier.clearAndSetSemantics { } else Modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar(
@@ -188,15 +204,27 @@ fun ActivityContent(
             composable<Transactions> {
                 TransactionsScreen(vm = viewModel)
             }
-            composable<Charts> {
-                ChartsScreen(vm = chartsViewModel)
-            }
             composable<Settings> {
                 SettingsScreen(
                     viewModel = settingsViewModel,
                     snackbarHostState = snackbarHostState
                 )
             }
+        }
+    }
+
+    // Va por encima de todo: el resultado se ve igual desde cualquier pestaña.
+    AnimatedVisibility(
+        visible = showResult,
+        enter = fadeIn() + slideInVertically { it / 6 },
+        exit = fadeOut()
+    ) {
+        outcome?.let {
+            TransactionResultScreen(
+                outcome = it,
+                onClose = viewModel::closeResult,
+                onRetry = viewModel::sendCoupon
+            )
         }
     }
 }

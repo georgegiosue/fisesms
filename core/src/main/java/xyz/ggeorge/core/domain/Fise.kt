@@ -71,6 +71,17 @@ sealed class Fise(var state: FiseState) {
             const val DNI_LENGTH = 8
             const val CODE_LENGTH = 13
 
+            /** Posiciones del vale que llevan un guion delante cuando está impreso. */
+            val CODE_BREAKS = listOf(2, 4, 6, 12)
+
+            /** "0504231234561" -> "05-04-23-123456-1", como aparece en el vale. */
+            fun formatCode(digits: String): String = buildString {
+                digits.forEachIndexed { index, char ->
+                    if (index in CODE_BREAKS) append('-')
+                    append(char)
+                }
+            }
+
             /** Deja solo dígitos: permite pegar "05-04-23-123456-1" o un DNI con espacios. */
             fun sanitizeDni(input: String): String = digits(input, DNI_LENGTH)
             fun sanitizeCode(input: String): String = digits(input, CODE_LENGTH)

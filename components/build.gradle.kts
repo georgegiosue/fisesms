@@ -45,7 +45,6 @@ dependencies {
 
     implementation(libs.core.ktx)
     implementation(libs.bundles.compose)
-    implementation(libs.bundles.accompanist)
     implementation(libs.material3)
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.camera.lifecycle)

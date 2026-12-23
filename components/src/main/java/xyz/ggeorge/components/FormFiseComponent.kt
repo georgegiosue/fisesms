@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,7 +85,7 @@ fun FormFiseComponent(
             Text(
                 text = submitLabel,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
+                fontSize = 20.sp
             )
         }
     }
@@ -105,6 +106,7 @@ private fun DigitsField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
+        textStyle = LocalTextStyle.current.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium),
         shape = RoundedCornerShape(16.dp),
         label = { Text(label) },
         supportingText = {
@@ -112,8 +114,8 @@ private fun DigitsField(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(hint)
-                Text("${value.length}/$length")
+                Text(hint, fontSize = 14.sp)
+                Text("${value.length}/$length", fontSize = 14.sp)
             }
         },
         trailingIcon = {

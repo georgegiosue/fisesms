@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -117,6 +118,7 @@ class FiseViewModelTest {
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
         runCurrent()
         assertTrue(vm.result.value is Fise.Wrong)
+        assertTrue(vm.isResultOpen.value)
         assertEquals("27152814", vm.dni)
 
         vm.sendCoupon()
@@ -134,7 +136,9 @@ class FiseViewModelTest {
         vm.fill()
         vm.sendCoupon()
         runCurrent()
+        vm.closeResult()
         advanceTimeBy(FiseViewModel.REPLY_TIMEOUT_MS + 1)
+        assertTrue(vm.isResultOpen.value)
         assertEquals(ProcessState.NO_RESPONSE, vm.processState.value)
 
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
@@ -167,11 +171,13 @@ class FiseViewModelTest {
 
         val recreated = viewModel()
         runCurrent()
+        assertFalse(recreated.isResultOpen.value) // Un resultado viejo no se abre solo.
         assertEquals("0505255171462", recreated.code)
         assertTrue(recreated.result.value is Fise.Wrong)
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun `una captura fallida se informa sin cerrar la app`() = runTest {
         val vm = viewModel()
         vm.scanCoupon(null)
@@ -201,12 +207,7 @@ class FiseViewModelTest {
             results.value -= id
         }
 
-        override fun getAllOrderedByProcessedTimestampAsc() = flowOf(emptyList<FiseEntity>())
         override fun getAllOrderedByProcessedTimestampDesc() = flowOf(emptyList<FiseEntity>())
-        override fun findByCode(code: String) = error("sin uso")
-        override fun findByDNI(dni: String) = error("sin uso")
         override suspend fun upsert(fise: FiseEntity) = Unit
-        override suspend fun insertAll(vararg fises: FiseEntity) = Unit
-        override fun delete(fise: FiseEntity) = Unit
     }
 }

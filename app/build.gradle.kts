@@ -86,7 +86,6 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.bundles.compose)
     implementation(libs.bundles.lifecycle)
-    implementation(libs.bundles.accompanist)
     implementation(libs.kotlin.reflection)
     implementation(libs.kotlin.serialization)
     implementation(libs.material3)

@@ -29,7 +29,9 @@ data class AppSettings(
 class SettingsRepository(private val context: Context) {
 
     private companion object {
-        val COUPON_SCAN_KEY = booleanPreferencesKey("realtime_vision_feature")
+        // Clave nueva a propósito: al dejar de mantenerse el escáner queda apagado para todos, aunque
+        // antes estuviera activo ("realtime_vision_feature"). Se reactiva en Configuración avanzada.
+        val COUPON_SCAN_KEY = booleanPreferencesKey("legacy_coupon_scan")
         val ALIAS_KEY = stringPreferencesKey("alias")
         val SERVICE_NUMBER_KEY = stringPreferencesKey("service_number")
         val SIM_SUBSCRIPTION_ID_KEY = intPreferencesKey("sim_subscription_id")

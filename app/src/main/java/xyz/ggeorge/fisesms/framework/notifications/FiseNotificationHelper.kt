@@ -16,7 +16,13 @@ import xyz.ggeorge.fisesms.interactors.implementation.FiseStateResolver
 object FiseNotificationHelper {
 
     private const val CHANNEL_ID = "fise_results_channel"
-    private const val NOTIFICATION_ID = 1001
+
+    // Uno por tipo: el saldo no debe reemplazar el aviso de un vale sin leer.
+    private const val COUPON_NOTIFICATION_ID = 1001
+    private const val BALANCE_NOTIFICATION_ID = 1002
+
+    /** El usuario tocó el aviso de un vale: hay que abrir su resultado. */
+    const val EXTRA_OPEN_RESULT = "open_result"
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -36,14 +42,15 @@ object FiseNotificationHelper {
         val (title, text) = when (fiseState) {
             FiseState.PROCESSED -> {
                 val fise = Fise.fromSMS(smsBody, fiseState) as Fise.Processed
-                "Vale procesado: ${fise.amountLabel}" to "Vale ${fise.code} · DNI ${fise.dni}"
+                "Ingresaron ${fise.amountLabel}" to
+                        "Vale procesado: ${Fise.ToSend.formatCode(fise.code)}, DNI ${fise.dni}"
             }
 
             FiseState.PREVIOUSLY_PROCESSED ->
-                "Vale ya utilizado" to "Este vale ya se había procesado antes."
+                "Este vale ya se usó" to "No ingresó dinero esta vez."
 
             FiseState.WRONG ->
-                "DNI o vale incorrecto" to "Revisa los datos del beneficiario y vuelve a enviarlos."
+                "DNI o vale incorrecto" to "No ingresó dinero. Corrige los datos y vuelve a enviar."
 
             FiseState.CHECK_BALANCE ->
                 "Saldo contable" to (FiseStateResolver.balanceLabel(smsBody) ?: smsBody)
@@ -51,15 +58,19 @@ object FiseNotificationHelper {
             else -> "Respuesta de FISE" to smsBody
         }
 
+        val isBalance = fiseState == FiseState.CHECK_BALANCE
+        val notificationId = if (isBalance) BALANCE_NOTIFICATION_ID else COUPON_NOTIFICATION_ID
+
         val intent = Intent(context, MainActivity::class.java).apply {
             // SINGLE_TOP: reutiliza la pantalla abierta en vez de recrearla y perder su estado.
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_RESULT, !isBalance)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            0,
+            notificationId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -75,6 +86,6 @@ object FiseNotificationHelper {
             .build()
 
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification)
+        manager.notify(notificationId, notification)
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,31 +59,19 @@ import xyz.ggeorge.fisesms.framework.ui.state.ScanState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.Balance
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
-import xyz.ggeorge.theme.FiseSuccessfullColorDark
-import xyz.ggeorge.theme.FiseSuccessfullColorLight
-import xyz.ggeorge.theme.FiseWasProcessedColorDark
-import xyz.ggeorge.theme.FiseWasProcessedColorLight
-import xyz.ggeorge.theme.FiseWrongColorDark
-import xyz.ggeorge.theme.FiseWrongColorLight
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Suppress("DEPRECATION")
 @Composable
 fun ProcessScreen(
     vm: FiseViewModel,
-    isDark: Boolean = isSystemInDarkTheme(),
     settingsViewModel: SettingsViewModel,
     snackbarHostState: SnackbarHostState
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    val accentColors = TransactionResultColors(
-        successColor = if (isDark) FiseSuccessfullColorDark else FiseSuccessfullColorLight,
-        warningColor = if (isDark) FiseWasProcessedColorDark else FiseWasProcessedColorLight,
-        errorColor = if (isDark) FiseWrongColorDark else FiseWrongColorLight
-    )
 
     val processState by vm.processState.collectAsState()
     val result by vm.result.collectAsState()
@@ -95,6 +82,10 @@ fun ProcessScreen(
     val balanceError by vm.balanceError.collectAsState()
     val scanState by vm.scanState.collectAsState()
     val settings by settingsViewModel.settings.collectAsState()
+
+    val outcome = remember(processState, result, lastFiseSent, fiseError) {
+        transactionOutcome(processState, result, lastFiseSent, fiseError)
+    }
 
     val withSmsPermission = rememberPermissionGate(
         required = SMS_PERMISSIONS,
@@ -115,7 +106,7 @@ fun ProcessScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         // (1) Titulo — iOS Large Title style
         Text(
@@ -124,7 +115,7 @@ fun ProcessScreen(
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.37.sp
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // (2) Saldo
         BalanceSection(
@@ -133,9 +124,9 @@ fun ProcessScreen(
             errorMessage = balanceError.message,
             onRefresh = { withSmsPermission(vm::checkBalance) }
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // (3) Camara AI
+        // (3) Escáner sin mantenimiento; solo aparece si se activa en Configuración avanzada
         if (settings.couponScanEnabled) {
             CouponScanner(
                 state = scanState,
@@ -159,21 +150,13 @@ fun ProcessScreen(
             canSubmit = Fise.ToSend(vm.dni, vm.code).isComplete && !processState.isInFlight,
             onSubmit = { withSmsPermission(vm::sendCoupon) }
         )
-        Spacer(modifier = Modifier.height(32.dp))
 
-        // (5) Resultado
-        SectionLabel("ÚLTIMA TRANSACCIÓN")
-        Spacer(modifier = Modifier.height(14.dp))
-
-        TransactionResult(
-            processState = processState,
-            result = result,
-            lastFiseSent = lastFiseSent,
-            fiseError = fiseError,
-            accentColors = accentColors,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-        )
-        Spacer(modifier = Modifier.height(32.dp))
+        // (5) Último vale: solo un resumen, el resultado completo se abre aparte
+        outcome?.let {
+            Spacer(modifier = Modifier.height(16.dp))
+            LastTransactionCard(outcome = it, onClick = vm::openResult)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -205,7 +188,7 @@ private fun BalanceSection(
                     )
                     Text(
                         text = "Consultado el ${rememberDate(balance.updatedAt)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -219,7 +202,7 @@ private fun BalanceSection(
             if (state == BalanceState.ERROR_CHECKING_BALANCE) {
                 Text(
                     text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -240,6 +223,7 @@ private fun rememberDate(millis: Long): String = remember(millis) {
     SimpleDateFormat("d MMM, HH:mm", Locale("es", "PE")).format(Date(millis))
 }
 
+@Suppress("DEPRECATION")
 @Composable
 private fun CouponScanner(
     state: ScanState,
