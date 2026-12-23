@@ -36,6 +36,14 @@ class GlowMotionTest {
     }
 
     @Test
+    fun `la voz del usuario lo enciende`() {
+        run(1000, VoiceGlowState.LISTENING)
+        val silence = motion.opacity
+        run(300, VoiceGlowState.LISTENING, volume = 1f)
+        assertTrue(motion.opacity > silence * 1.5f)
+    }
+
+    @Test
     fun `se desvanece en unos 300 ms y no queda nada`() {
         run(1000, VoiceGlowState.LISTENING, volume = 0.5f)
         run(200, VoiceGlowState.OFF)

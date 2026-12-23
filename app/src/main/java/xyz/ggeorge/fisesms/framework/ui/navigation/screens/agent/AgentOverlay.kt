@@ -37,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,10 +60,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import xyz.ggeorge.agent.VoiceStopReason
+import xyz.ggeorge.components.FormGuide
+import xyz.ggeorge.components.GuideCursor
+import xyz.ggeorge.components.GuideField
 import xyz.ggeorge.components.OrbState
 import xyz.ggeorge.components.SignalOrb
 import xyz.ggeorge.components.SpeechBubble
@@ -75,6 +83,7 @@ import xyz.ggeorge.fisesms.framework.ui.state.AgentStatus
 import xyz.ggeorge.fisesms.framework.ui.state.AgentUiState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.AgentViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
+import xyz.ggeorge.fisesms.framework.ui.viewmodels.HistoryViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 import xyz.ggeorge.fisesms.agent.AgentRequest
 import xyz.ggeorge.fisesms.agent.AgentState
@@ -91,19 +100,23 @@ fun FiseViewModel.agentState(): AgentState {
  * El agente flotando sobre la app, que sigue visible y se puede tocar. Hace lo que él pide con las
  * mismas funciones que los botones, y le cuenta lo que pasa.
  *
+ * @param guide señala en el formulario los números que él escribe.
  * @param home de dónde sale la esfera y adónde vuelve, en coordenadas de la ventana.
  */
 @Composable
 fun AnimatedVisibilityScope.AgentOverlay(
     vm: AgentViewModel,
     fiseViewModel: FiseViewModel,
+    historyViewModel: HistoryViewModel,
     settingsViewModel: SettingsViewModel,
+    guide: FormGuide,
     home: () -> Offset,
     onOpenScreen: (AppScreen) -> Unit
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val openScreen by rememberUpdatedState(onOpenScreen)
 
+    var orbCenter by remember { mutableStateOf(Offset.Zero) }
     var waitingPermission by remember { mutableStateOf<AgentRequest?>(null) }
     val withSmsPermission by rememberUpdatedState(
         rememberPermissionGate(SMS_PERMISSIONS, NOTIFICATION_PERMISSIONS) { permanently ->
@@ -122,15 +135,31 @@ fun AnimatedVisibilityScope.AgentOverlay(
             fiseViewModel.closeResult()
             openScreen(screen)
         }
+        var writing: Job? = null
         vm.requests.collect { request ->
             when (request) {
                 is AgentRequest.FillForm -> {
+                    val changes = listOf(
+                        Triple(GuideField.DNI, fiseViewModel.dni, request.dni),
+                        Triple(GuideField.CODE, fiseViewModel.code, request.code)
+                    ).filter { (_, old, new) -> new.isNotEmpty() && new != old }
+                        .map { (field, old, new) -> guide.prepare(field, old, new) }
                     fiseViewModel.fillForm(request.dni, request.code)
                     // Vaciarlo es parte de terminar un vale: el resultado debe seguir a la vista.
                     if (request.dni.isNotEmpty() || request.code.isNotEmpty()) show(AppScreen.PROCESS)
+                    writing?.cancel()
+                    // Empieza ya: si se cancelara antes de arrancar, los dígitos seguirían ocultos.
+                    writing = launch(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            changes.forEach { guide.write(it, start = orbCenter) }
+                        } finally {
+                            changes.forEach(guide::finish)
+                        }
+                    }
                 }
 
                 is AgentRequest.SendCoupon -> {
+                    writing?.cancel()
                     waitingPermission = request
                     withSmsPermission {
                         fiseViewModel.fillForm(request.coupon.dni, request.coupon.code)
@@ -148,7 +177,17 @@ fun AnimatedVisibilityScope.AgentOverlay(
                     }
                 }
 
-                is AgentRequest.OpenScreen -> show(request.screen)
+                is AgentRequest.OpenScreen -> {
+                    // Una búsqueda anterior escondería parte de lo que va a contar.
+                    if (request.screen == AppScreen.HISTORY) historyViewModel.onSearch("")
+                    show(request.screen)
+                }
+
+                is AgentRequest.SearchHistory -> {
+                    historyViewModel.onSearch(request.text)
+                    show(AppScreen.HISTORY)
+                }
+
                 AgentRequest.End -> {
                     vm.awaitSilence()
                     vm.end()
@@ -190,8 +229,10 @@ fun AnimatedVisibilityScope.AgentOverlay(
                 openScreen(AppScreen.SETTINGS)
             } else vm.reconnect()
         },
-        home = home
+        home = home,
+        onMove = { orbCenter = it }
     )
+    GuideCursor(guide, Modifier.fillMaxSize())
 }
 
 /**
@@ -204,7 +245,8 @@ private fun AnimatedVisibilityScope.FloatingAgent(
     level: () -> Float,
     onEnd: () -> Unit,
     onReconnect: () -> Unit,
-    home: () -> Offset
+    home: () -> Offset,
+    onMove: (Offset) -> Unit
 ) {
     val problem = (state.status as? AgentStatus.Stopped)?.reason
     val onTap = if (problem == null) onEnd else onReconnect
@@ -269,6 +311,7 @@ private fun AnimatedVisibilityScope.FloatingAgent(
             modifier = Modifier
                 .onGloballyPositioned { origin = it.parentLayoutCoordinates?.positionInWindow() ?: Offset.Zero }
                 .offset { lerp(home() - origin - Offset(orb / 2, orb / 2), place(), flight).round() }
+                .onGloballyPositioned { onMove(it.positionInWindow() + it.size.toSize().center) }
                 .graphicsLayer {
                     val size = lerp(0.48f, 1f, flight)
                     scaleX = size

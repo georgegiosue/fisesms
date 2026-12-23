@@ -1,5 +1,6 @@
 package xyz.ggeorge.fisesms.agent
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,9 +9,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.FiseAgent
 import xyz.ggeorge.core.util.formatSoles
+import xyz.ggeorge.fisesms.data.CouponSearch
 import xyz.ggeorge.fisesms.data.FiseRepository
 import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.lib.friendlyDate
@@ -46,6 +49,9 @@ class AgentTools(
     /** Las llamadas van de una en una: así un número no cambia mientras se comprueba el vale. */
     private val mutex = Mutex()
 
+    private val couponAnswer = QuickAnswer()
+    private val balanceAnswer = QuickAnswer()
+
     override val tools: List<VoiceTool> = listOf(
         VoiceTool(
             SET_DNI, "Guarda el DNI del beneficiario. Úsala también para corregirlo.",
@@ -58,7 +64,8 @@ class AgentTools(
         VoiceTool(
             SEND_COUPON,
             "Envía a FISE por SMS el DNI y el vale guardados. No se puede deshacer. No necesita " +
-                    "confirmación si los números están claros. La app avisará del resultado."
+                    "confirmación si los números están claros. Trae el resultado si FISE responde " +
+                    "enseguida; si no, la app avisará."
         ),
         VoiceTool(
             RESEND_COUPON,
@@ -71,7 +78,7 @@ class AgentTools(
         ),
         VoiceTool(
             CHECK_BALANCE,
-            "Consulta a FISE el saldo actual. Cuesta un SMS. La app avisará cuando llegue."
+            "Consulta a FISE el saldo actual. Cuesta un SMS. Trae el saldo si llega enseguida; si no, la app avisará."
         ),
         VoiceTool(READ_BALANCE, "Lee el último saldo que la app conoce y su fecha, sin gastar un SMS."),
         VoiceTool(
@@ -82,6 +89,18 @@ class AgentTools(
         VoiceTool(
             FIND_COUPON, "Dice si un vale ya se canjeó desde este teléfono, y cuándo.",
             listOf(numberParameter("vale", Fise.ToSend.CODE_LENGTH))
+        ),
+        VoiceTool(
+            SEARCH_HISTORY,
+            "Busca en el historial y muestra en la pantalla los vales que encuentra: cuántos son, cuánto " +
+                    "suman y los más recientes. Sirve para los vales de una persona, de un día o de un mes.",
+            listOf(
+                VoiceToolParameter(
+                    SEARCH,
+                    "Una fecha (23/12/2026, diciembre 2026, martes, ayer, hoy) o al menos $MIN_DIGITS dígitos " +
+                            "seguidos de un DNI o de un vale. Se pueden juntar: 27152814 diciembre."
+                )
+            )
         ),
         VoiceTool(READ_SETTINGS, "Abre los ajustes de la app y los lee."),
         VoiceTool(
@@ -104,7 +123,19 @@ class AgentTools(
     )
 
     /** Repetir una llamada deja todo como estaba: una interrupción puede cancelarla o duplicarla. */
-    override suspend fun execute(name: String, args: Map<String, String>): VoiceToolResult = mutex.withLock {
+    override suspend fun execute(name: String, args: Map<String, String>): VoiceToolResult {
+        val result = mutex.withLock { run(name, args) }
+        // Mientras no recibe respuesta, el modelo calla: así no está hablando cuando llega el SMS. Se
+        // espera fuera del candado para no parar a las demás.
+        val answer = when (name) {
+            SEND_COUPON, RESEND_COUPON -> couponAnswer.await()
+            CHECK_BALANCE -> balanceAnswer.await()
+            else -> null
+        }
+        return if (answer == null) result else success("resultado" to answer)
+    }
+
+    private suspend fun run(name: String, args: Map<String, String>): VoiceToolResult =
         when (name) {
             SET_DNI -> setNumber(
                 args, "El DNI", Fise.ToSend.DNI_LENGTH, ::readDni, AgentState::dni
@@ -121,6 +152,7 @@ class AgentTools(
             READ_BALANCE -> readLastBalance()
             READ_HISTORY -> readHistory()
             FIND_COUPON -> findCoupon(args)
+            SEARCH_HISTORY -> searchHistory(args)
             READ_SETTINGS -> readSettings()
             CHANGE_SETTING -> changeSetting(args)
             OPEN_SCREEN -> openScreen(args)
@@ -131,16 +163,24 @@ class AgentTools(
 
             else -> failure("No existe la herramienta $name.")
         }
-    }
 
-    /** Llegó el resultado del vale. [keepNumbers] si hay que corregirlos o volver a enviarlos. */
-    fun onCouponResolved(keepNumbers: Boolean) {
+    /**
+     * Llegó el resultado del vale. [keepNumbers] si hay que corregirlos o volver a enviarlos.
+     *
+     * @return true si [result] ya va en la respuesta de la herramienta; si no, hay que contárselo.
+     */
+    fun onCouponResolved(keepNumbers: Boolean, result: String): Boolean {
         _state.update { it.copy(isAwaitingReply = false) }
         // Si quedara el código anterior, bastaría cambiar el DNI para enviar una mezcla de dos vales.
         if (!keepNumbers) fill("", "")
+        return couponAnswer.give(result)
     }
 
-    fun onBalanceResolved() = _state.update { it.copy(isAwaitingBalance = false) }
+    /** Como [onCouponResolved], para el saldo. */
+    fun onBalanceResolved(result: String): Boolean {
+        _state.update { it.copy(isAwaitingBalance = false) }
+        return balanceAnswer.give(result)
+    }
 
     /** El formulario cambió, quizá porque el usuario escribió en él. */
     fun onFormChange(dni: String, code: String) = _state.update { it.withForm(dni, code) }
@@ -191,13 +231,14 @@ class AgentTools(
         obstacle()?.let { return it }
         if (!isInsisting) unanswered()?.let { return it }
         _state.update { it.copy(isAwaitingReply = true) }
+        couponAnswer.expect()
         request(AgentRequest.SendCoupon(_state.value.coupon))
         return awaitingReply()
     }
 
     private fun awaitingReply() = success(
-        "mensaje" to "El vale se está enviando. Todavía no se sabe si FISE lo acepta; la app avisará. " +
-                "Hasta entonces no se puede empezar otro."
+        "mensaje" to "Enviado, pero FISE todavía no responde. Diga solo que hay que esperar un momento, " +
+                "en menos de seis palabras, y calle: la app avisará. Hasta entonces no se puede empezar otro."
     )
 
     /** Por qué no se puede enviar todavía, o null si todo está listo. */
@@ -256,9 +297,10 @@ class AgentTools(
     private fun checkBalance(): VoiceToolResult {
         if (!_state.value.isAwaitingBalance) {
             _state.update { it.copy(isAwaitingBalance = true) }
+            balanceAnswer.expect()
             request(AgentRequest.CheckBalance)
         }
-        return success("mensaje" to "Consultando el saldo por SMS. La app avisará cuando llegue.")
+        return success("mensaje" to "Consultando el saldo. Diga solo que espere un momento y calle: la app avisará.")
     }
 
     private suspend fun readLastBalance(): VoiceToolResult {
@@ -274,7 +316,6 @@ class AgentTools(
         val today = since { isSameDay(it, now()) }
         val yesterday = since { isSameDay(it, now() - DAY_MS) }
         val week = since { it > now() - 7 * DAY_MS }
-        fun List<Fise.Processed>.total() = formatSoles(sumOf { it.amount ?: 0.0 })
         show(AppScreen.HISTORY)
         // Sin DNI: el modelo no lo necesita para resumir.
         return success(
@@ -285,10 +326,36 @@ class AgentTools(
             "canjeados_7_dias" to week.size.toString(),
             "total_7_dias" to week.total(),
             "canjeados_en_total" to coupons.size.toString(),
-            "ultimos" to coupons.take(RECENT_COUPONS).joinToString("; ") { coupon ->
-                (listOf(Fise.ToSend.formatCode(coupon.code)) + coupon.facts().map { it.second }).joinToString(", ")
-            }
+            "ultimos" to coupons.latest()
         )
+    }
+
+    private suspend fun searchHistory(args: Map<String, String>): VoiceToolResult {
+        val text = args[SEARCH].orEmpty().trim()
+        val search = CouponSearch(text, now())
+        if (search.isEmpty) return failure("Falta decir qué buscar.")
+        // Decir que no hay vales cuando no se entendió la búsqueda sería falso.
+        if (search.unknown.isNotEmpty()) return failure(
+            "El buscador no entiende: ${search.unknown.joinToString()}. Solo busca fechas, DNI y vales. " +
+                    "Para los últimos 7 días usa $READ_HISTORY."
+        )
+        if (text.all { !it.isLetter() && it != '/' } && text.count { it in '0'..'9' } < MIN_DIGITS) {
+            return failure("Hacen falta al menos $MIN_DIGITS dígitos.")
+        }
+        val found = search.find(repository.processedCoupons.first())
+        request(AgentRequest.SearchHistory(text))
+        // Sin DNI, como en el resumen: el usuario los ve en la pantalla.
+        return success(
+            "encontrados" to found.size.toString(),
+            "suman" to found.total(),
+            "mas_recientes" to found.latest().ifEmpty { "ninguno" }
+        )
+    }
+
+    private fun List<Fise.Processed>.total() = formatSoles(sumOf { it.amount ?: 0.0 })
+
+    private fun List<Fise.Processed>.latest() = take(RECENT_COUPONS).joinToString("; ") { coupon ->
+        (listOf(Fise.ToSend.formatCode(coupon.code)) + coupon.facts().map { it.second }).joinToString(", ")
     }
 
     private suspend fun findCoupon(args: Map<String, String>): VoiceToolResult {
@@ -368,7 +435,42 @@ class AgentTools(
     private fun failure(message: String, vararg data: Pair<String, String>) =
         VoiceToolResult(false, mapOf("error" to message, *data))
 
+    /** Un resultado que quizá llegue mientras la herramienta que lo pidió aún puede devolverlo. */
+    private class QuickAnswer {
+        private var waiting: CompletableDeferred<Unit>? = null
+        private var isClaimed = false
+        private var text: String? = null
+
+        fun expect() {
+            waiting = CompletableDeferred()
+            isClaimed = false
+            text = null
+        }
+
+        /** Null si no llegó a tiempo, o si ya lo espera otra llamada. */
+        suspend fun await(): String? {
+            val current = waiting.takeIf { !isClaimed } ?: return null
+            isClaimed = true
+            try {
+                withTimeoutOrNull(QUICK_ANSWER_MS) { current.await() }
+                return text
+            } finally {
+                // Si la llamada se canceló, nadie recibirá ya el resultado por aquí.
+                if (waiting === current) waiting = null
+            }
+        }
+
+        fun give(result: String): Boolean {
+            val current = waiting ?: return false
+            text = result
+            return current.complete(Unit)
+        }
+    }
+
     companion object {
+        /** Menos que VoiceLimits.toolMs, que daría la herramienta por fallida. */
+        const val QUICK_ANSWER_MS = 8_000L
+
         const val SET_DNI = "fijar_dni"
         const val SET_CODE = "fijar_vale"
         const val SEND_COUPON = "enviar_vale"
@@ -378,12 +480,14 @@ class AgentTools(
         const val READ_BALANCE = "leer_ultimo_saldo"
         const val READ_HISTORY = "leer_historial"
         const val FIND_COUPON = "buscar_vale"
+        const val SEARCH_HISTORY = "buscar_en_historial"
         const val READ_SETTINGS = "leer_ajustes"
         const val CHANGE_SETTING = "cambiar_ajuste"
         const val OPEN_SCREEN = "abrir_pantalla"
         const val END = "terminar"
 
         const val NUMBER = "numero"
+        const val SEARCH = "busqueda"
         const val SETTING = "ajuste"
         const val VALUE = "valor"
         const val SCREEN = "pantalla"
@@ -392,6 +496,7 @@ class AgentTools(
         private const val MAX_ALIAS = 10
         private const val MAX_PHONE = 15
         private const val RECENT_COUPONS = 5
+        private const val MIN_DIGITS = 3
         private const val DAY_MS = 24 * 60 * 60 * 1000L
 
         /** Espacios y cualquier tipo de guion. */

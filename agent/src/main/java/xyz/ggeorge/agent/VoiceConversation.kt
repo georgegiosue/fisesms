@@ -65,7 +65,8 @@ class VoiceConversation(
     private val audio: VoiceAudio,
     private val toolbox: VoiceToolbox,
     private val script: VoiceScript,
-    private val limits: VoiceLimits = VoiceLimits()
+    private val limits: VoiceLimits = VoiceLimits(),
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
     private val _state = MutableStateFlow(VoiceState())
     val state: StateFlow<VoiceState> = _state.asStateFlow()
@@ -78,12 +79,40 @@ class VoiceConversation(
     private val untold = mutableListOf<String>()
     private var isCaptionComplete = true
 
+    /** Avisos que el modelo aún no empezó a contar: si se corta antes, se repiten al volver. */
+    private val unanswered = mutableListOf<String>()
+
+    /** El modelo sigue mandando lo que está diciendo. */
+    private var isGenerating = false
+
+    /** Lo que llega es el resto de algo que ya se cortó por un aviso. */
+    private val isDiscarding = MutableStateFlow(false)
+
+    private var recorder = newRecorder()
+
+    /** Cómo fue la última llamada a [run]. Está completo cuando termina, también si se cancela. */
+    lateinit var report: VoiceReport
+        private set
+
+    private fun newRecorder() = VoiceRecorder(toolbox.tools.mapTo(mutableSetOf()) { it.name }, now)
+
     /** Volumen de quien habla, de 0 a 1. Va aparte del estado: se lee en cada cuadro. */
     fun level(): Float =
         if (_state.value.phase == VoicePhase.SPEAKING) audio.voiceLevel.value else audio.micLevel.value
 
     /** Conversa hasta que algo la detiene, y dice qué fue. Cancelarla la termina. */
-    suspend fun run(): VoiceStopReason = coroutineScope {
+    suspend fun run(): VoiceStopReason {
+        recorder = newRecorder()
+        val cutsBefore = audio.playbackCuts
+        var reason: VoiceStopReason? = null
+        try {
+            return converse().also { reason = it }
+        } finally {
+            report = recorder.report(audio.playbackCuts - cutsBefore, reason)
+        }
+    }
+
+    private suspend fun converse(): VoiceStopReason = coroutineScope {
         _state.value = VoiceState()
         val stopped = CompletableDeferred<VoiceStopReason>()
         launch {
@@ -94,9 +123,26 @@ class VoiceConversation(
         stopped.await().also { coroutineContext.cancelChildren() }
     }
 
-    /** Le cuenta algo al modelo. Si no hay conexión, se guarda para cuando vuelva. */
+    /**
+     * Le cuenta algo al modelo, que se calla para atenderlo: si terminara antes su frase, el usuario
+     * lo vería en la pantalla mucho antes de oírlo. Sin conexión, se guarda para cuando vuelva.
+     */
     fun tell(text: String) {
-        session?.sendText(text) ?: run { untold += text }
+        val current = session ?: run {
+            untold += text
+            return
+        }
+        hush()
+        recorder.onTold()
+        unanswered += text
+        current.sendText(text, isUrgent = true)
+    }
+
+    private fun hush() {
+        if (!isGenerating && !audio.isPlaying.value) return
+        isDiscarding.value = isGenerating
+        audio.stopPlayback()
+        isCaptionComplete = true
     }
 
     /** Para no cortar una despedida a mitad de frase. */
@@ -119,52 +165,68 @@ class VoiceConversation(
         var hasTalked = false
         val retries = limits.retryDelaysMs.iterator()
         while (true) {
-            val reason = connect(onReady = {
+            val closed = connect(onReady = {
                 if (!hasTalked) {
                     hasTalked = true
                     scope.launch { stopped.complete(runAudio()) }
                     scope.launch { followPlayback() }
                 }
             })
+            recorder.onClosed(closed)
+            val reason = closed.reason
             if (!hasTalked || !reason.isTemporary || !retries.hasNext()) return reason.toStopReason()
             delay(retries.next())
         }
     }
 
     /** Atiende una conexión hasta que se cierra. */
-    private suspend fun connect(onReady: () -> Unit): VoiceCloseReason = coroutineScope {
+    private suspend fun connect(onReady: () -> Unit): VoiceEvent.Closed = coroutineScope {
         val past = recap.text()
         val current = agent.openSession(VoiceSessionConfig(script.instructions(past), toolbox.tools))
-        val calls = ToolCalls(this, toolbox, current, limits.toolMs)
-        val closed = CompletableDeferred<VoiceCloseReason>()
+        val calls = ToolCalls(this, toolbox, current, limits.toolMs, recorder)
+        val closed = CompletableDeferred<VoiceEvent.Closed>()
         val connecting = launch {
             delay(limits.connectMs)
-            closed.complete(VoiceCloseReason.NO_NETWORK)
+            closed.complete(VoiceEvent.Closed(VoiceCloseReason.NO_NETWORK))
+        }
+        launch {
+            // Por si el proveedor no avisa de que cortó: lo nuevo no se puede perder.
+            isDiscarding.collectLatest {
+                if (it) {
+                    delay(DISCARD_LIMIT_MS)
+                    isDiscarding.value = false
+                }
+            }
         }
         launch {
             current.events.collect { event ->
                 when (event) {
                     VoiceEvent.Ready -> {
                         connecting.cancel()
+                        recorder.onReady()
                         session = current
                         updatePhase()
                         greet(current, isResuming = past.isNotEmpty())
                         onReady()
                     }
 
-                    is VoiceEvent.Closed -> closed.complete(event.reason)
+                    is VoiceEvent.Closed -> closed.complete(event)
                     is VoiceEvent.ToolCall -> calls.start(event)
                     is VoiceEvent.ToolCancelled -> calls.cancel(event.ids)
                     else -> onSpeech(event)
                 }
             }
-            closed.complete(VoiceCloseReason.OTHER)
+            closed.complete(VoiceEvent.Closed(VoiceCloseReason.OTHER))
         }
         try {
             closed.await()
         } finally {
             session = null
+            recorder.onUplink(current.uplink)
             isCaptionComplete = true
+            endTurn()
+            untold.addAll(0, unanswered)
+            unanswered.clear()
             updatePhase()
             coroutineContext.cancelChildren()
             current.close()
@@ -180,25 +242,51 @@ class VoiceConversation(
 
     private fun onSpeech(event: VoiceEvent) {
         when (event) {
-            is VoiceEvent.Audio -> audio.play(event.pcm)
+            is VoiceEvent.Audio -> if (isHeard()) {
+                recorder.onAgentVoice()
+                audio.play(event.pcm)
+            }
             is VoiceEvent.UserText -> recap.add(Recap.Speaker.USER, event.text)
-            is VoiceEvent.AgentText -> {
+            is VoiceEvent.AgentText -> if (isHeard()) {
                 recap.add(Recap.Speaker.AGENT, event.text)
                 addCaption(event.text)
             }
 
             VoiceEvent.Interrupted -> {
+                endTurn()
                 audio.stopPlayback()
                 isCaptionComplete = true
             }
 
-            VoiceEvent.TurnComplete -> isCaptionComplete = true
+            VoiceEvent.GenerationComplete -> endTurn()
+            VoiceEvent.TurnComplete -> {
+                endTurn()
+                isCaptionComplete = true
+            }
+
             else -> {}
         }
     }
 
+    /** Llegó algo que decir. False si es el resto de lo que se cortó. */
+    private fun isHeard(): Boolean {
+        isGenerating = true
+        if (isDiscarding.value) return false
+        unanswered.clear()
+        return true
+    }
+
+    private fun endTurn() {
+        isGenerating = false
+        isDiscarding.value = false
+    }
+
     private suspend fun runAudio(): VoiceStopReason = try {
-        audio.run(agent.audioFormat) { session?.sendAudio(it) }
+        audio.run(agent.audioFormat) {
+            // Mientras suena el agente, el micrófono puede estar oyéndolo a él.
+            if (!audio.isPlaying.value) recorder.onMicrophone(audio.micLevel.value)
+            session?.sendAudio(it)
+        }
         VoiceStopReason.INTERRUPTED
     } catch (e: VoiceAudioException) {
         Timber.tag("VoiceConversation").w(e, "Falló el audio de la conversación")
@@ -245,6 +333,7 @@ class VoiceConversation(
     }
 
     private companion object {
+        const val DISCARD_LIMIT_MS = 2_000L
         const val CAPTION_LINGER_MS = 4_000L
         const val FAREWELL_START_MS = 600L
         const val FAREWELL_LIMIT_MS = 8_000L

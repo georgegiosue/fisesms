@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,15 +33,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.ggeorge.components.ButtonLabel
 import xyz.ggeorge.components.Confetti
@@ -66,6 +77,8 @@ import xyz.ggeorge.theme.SignalColors
 /**
  * Resultado a pantalla completa y sin adornos: el vale, qué pasó y un botón. El color queda
  * solo en la etiqueta del vale y en el monto.
+ *
+ * @param isBeingTold el agente lo está contando: no se cierra sola mientras tanto.
  */
 @Composable
 fun TransactionResultScreen(
@@ -74,9 +87,14 @@ fun TransactionResultScreen(
     onRetry: () -> Unit,
     onClaimAgent: (FiseAgent) -> Unit,
     modifier: Modifier = Modifier,
-    isNew: Boolean = false
+    isNew: Boolean = false,
+    isBeingTold: Boolean = false
 ) {
     BackHandler(onBack = onClose)
+
+    // Quien toca la pantalla la está mirando: ya la cerrará.
+    var isTouched by remember(outcome.coupon) { mutableStateOf(false) }
+    if (isNew && outcome.canCloseItself && !isTouched && !isBeingTold) CloseAfterReading(onClose)
 
     // El confeti sale una vez por canje: verlo al repasar un vale viejo haría pensar que volvió a
     // ingresar dinero. Se guarda para no repetirlo al girar la pantalla.
@@ -85,7 +103,16 @@ fun TransactionResultScreen(
     val amountScale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
 
-    Surface(modifier = modifier.fillMaxSize()) {
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(outcome.coupon) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    isTouched = true
+                }
+            }
+    ) {
         Column(
             modifier = Modifier
                 .safeDrawingPadding()
@@ -175,6 +202,28 @@ fun TransactionResultScreen(
         if (showConfetti) Confetti(Modifier.fillMaxSize())
     }
 }
+
+/**
+ * Cierra el resultado cuando ya dio tiempo a verlo; el vale sigue dibujado en Procesar. Solo cuenta el
+ * tiempo con la app delante: la respuesta puede llegar con el teléfono bloqueado.
+ */
+@Composable
+private fun CloseAfterReading(onClose: () -> Unit) {
+    val close by rememberUpdatedState(onClose)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Con el lector de pantalla, o si se pidió más tiempo en Accesibilidad, Android lo alarga.
+    val millis = LocalAccessibilityManager.current
+        ?.calculateRecommendedTimeoutMillis(READING_MS, containsText = true, containsControls = true)
+        ?: READING_MS
+    LaunchedEffect(lifecycle, millis) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(millis)
+            close()
+        }
+    }
+}
+
+private const val READING_MS = 8_000L
 
 /** Con varios vales, los números de cada uno en filas: dos papeles enteros no caben sin desplazarse. */
 @Composable

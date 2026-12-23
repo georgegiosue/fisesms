@@ -28,7 +28,7 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Flota en reposo, respira y brilla al escuchar, la cruza una ola al pensar y se deforma al hablar. */
+/** Flota en reposo, respira al escuchar y la cruza una ola al pensar. Se deforma con la voz de quien hable. */
 enum class OrbState { IDLE, LISTENING, THINKING, SPEAKING }
 
 // Una sola familia, del hielo al añil: el centro da profundidad y el borde parece luz.
@@ -37,7 +37,7 @@ private val Aqua = Color(0xFF93E5FF)
 private val Azure = Color(0xFF4F9BFF)
 private val Indigo = Color(0xFF4A55E6)
 
-/** Parte del lado que ocupa el radio; el resto es sitio para el halo y las ondas. */
+/** Parte del lado que ocupa el radio; el resto es sitio para el halo y para deformarse. */
 private const val RADIUS = 0.36f
 private const val POINTS = 40
 
@@ -100,7 +100,7 @@ fun SignalOrb(
                 translate(center.x, center.y) {
                     withTransform({
                         // Respira aunque haya silencio: así se nota que está atenta.
-                        val pulse = 1f + motion.glow * (0.025f * sin(t * 2.4f) + 0.12f * motion.level)
+                        val pulse = 1f + motion.glow * (0.025f * sin(t * 2.4f) + 0.1f * motion.level)
                         scale(pulse, pulse, Offset.Zero)
                     }) {
                         drawCircle(
@@ -153,12 +153,12 @@ private fun DrawScope.cloud(
     drawCircle(brush, radius, Offset.Zero, alpha = alpha.coerceIn(0f, 1f))
 }
 
-/** Un círculo con ondas de amplitud [ripple]; con 0 es perfecto. */
+/** Un círculo con ondas de amplitud [ripple]; con 0 es perfecto. La de dos lóbulos pesa poco: lo estira. */
 private fun Path.follow(radius: Float, t: Float, ripple: Float) {
     fun point(index: Int): Offset {
         val a = index * 2f * PI.toFloat() / POINTS
         val r = radius * (1f + ripple * (
-                0.5f * sin(2 * a + t * 2.1f) + 0.35f * sin(3 * a - t * 2.7f) + 0.15f * sin(5 * a + t * 3.4f)))
+                0.3f * sin(2 * a + t * 2.1f) + 0.45f * sin(3 * a - t * 2.7f) + 0.25f * sin(5 * a + t * 3.4f)))
         return Offset(r * cos(a), r * sin(a))
     }
     rewind()
@@ -187,6 +187,10 @@ internal class OrbMotion {
     var wave by mutableFloatStateOf(0f)
         private set
 
+    /** Cuánto se nota la voz del usuario. Sube con la primera sílaba y aguanta entre palabras. */
+    var hearing by mutableFloatStateOf(0f)
+        private set
+
     private var speed = OrbState.IDLE.speed
 
     fun advance(seconds: Float, state: OrbState, volume: Float) {
@@ -195,12 +199,18 @@ internal class OrbMotion {
         val fast = 1f - exp(-dt / 0.06f)
         val slow = 1f - exp(-dt / 0.2f)
 
-        val hearsVoice = state == OrbState.LISTENING || state == OrbState.SPEAKING
-        level += ((if (hearsVoice) volume.coerceIn(0f, 1f) else 0f) - level) * fast
+        // También al pensar: el usuario debe notar que se le oye aunque se esté esperando a FISE.
+        level += ((if (state == OrbState.IDLE) 0f else volume.coerceIn(0f, 1f)) - level) * fast
+        val isUser = state == OrbState.LISTENING || state == OrbState.THINKING
+        // Del volumen de ahora y no de [level], que tras interrumpirla aún guarda la voz del agente.
+        val heard = if (isUser) (volume * 2.5f).coerceIn(0f, 1f) else 0f
+        hearing += (heard - hearing) * if (heard > hearing) fast else 1f - exp(-dt / 0.4f)
         glow += (state.glow - glow) * slow
         wave += ((if (state == OrbState.THINKING) 0.9f else 0f) - wave) * slow
-        ripple += ((if (state == OrbState.SPEAKING) 0.03f + 0.13f * level else 0f) - ripple) * fast
-        speed += (state.speed - speed) * slow
+        // Con la voz del usuario se mueve más que con la suya: es la señal de que le está oyendo.
+        val shape = if (state == OrbState.SPEAKING) 0.02f + 0.07f * level else hearing * (0.04f + 0.08f * level)
+        ripple += (shape - ripple) * fast
+        speed += (state.speed + 1.2f * hearing - speed) * slow
         time += dt * speed
     }
 
@@ -208,6 +218,7 @@ internal class OrbMotion {
     fun settle(state: OrbState) {
         level = 0f
         ripple = 0f
+        hearing = 0f
         glow = state.glow
         wave = if (state == OrbState.THINKING) 0.9f else 0f
     }

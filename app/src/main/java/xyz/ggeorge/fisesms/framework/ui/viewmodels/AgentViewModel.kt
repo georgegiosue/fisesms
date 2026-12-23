@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import xyz.ggeorge.agent.VoiceAgent
 import xyz.ggeorge.agent.VoiceConversation
 import xyz.ggeorge.agent.VoicePhase
+import xyz.ggeorge.agent.VoiceReport
 import xyz.ggeorge.agent.VoiceScript
 import xyz.ggeorge.agent.VoiceState
 import xyz.ggeorge.agent.audio.VoiceAudio
@@ -49,7 +50,9 @@ class AgentViewModel(
     private val repository: FiseRepository,
     private val settings: Flow<AppSettings>,
     private val saveSetting: suspend (AgentSetting, String) -> Unit,
-    private val sims: () -> Map<Int, Int>?
+    private val sims: () -> Map<Int, Int>?,
+    /** Se llama al empezar cada conversación; lo que devuelve guarda cómo fue. */
+    private val openLog: () -> (VoiceReport) -> Unit = { {} }
 ) : ViewModel() {
 
     /** El del proveedor elegido en Ajustes. Null si no tiene clave: no se ofrece el modo agente. */
@@ -93,7 +96,8 @@ class AgentViewModel(
         when (request) {
             is AgentRequest.SendCoupon -> hasStartedCoupon = false
             AgentRequest.CheckBalance -> hasStartedBalance = false
-            is AgentRequest.FillForm, is AgentRequest.OpenScreen, AgentRequest.End -> {}
+            is AgentRequest.FillForm, is AgentRequest.OpenScreen, is AgentRequest.SearchHistory,
+            AgentRequest.End -> {}
         }
         _requests.trySend(request)
     }
@@ -123,13 +127,18 @@ class AgentViewModel(
         val tools = tools
         val conversation = conversation ?: return
         _uiState.value = AgentUiState(AgentStatus.Connecting, tools.state.value)
+        val saveReport = openLog()
         job = viewModelScope.launch {
             val watching = launch {
                 combine(conversation.state, tools.state) { voice, state ->
                     AgentUiState(voice.status, state, voice.caption)
                 }.collect { _uiState.value = it }
             }
-            val reason = conversation.run()
+            val reason = try {
+                conversation.run()
+            } finally {
+                saveReport(conversation.report)
+            }
             watching.cancel()
             _uiState.value = AgentUiState(AgentStatus.Stopped(reason), tools.state.value)
         }
@@ -156,19 +165,21 @@ class AgentViewModel(
         when (request) {
             is AgentRequest.SendCoupon -> hasStartedCoupon = true
             AgentRequest.CheckBalance -> hasStartedBalance = true
-            is AgentRequest.FillForm, is AgentRequest.OpenScreen, AgentRequest.End -> {}
+            is AgentRequest.FillForm, is AgentRequest.OpenScreen, is AgentRequest.SearchHistory,
+            AgentRequest.End -> {}
         }
     }
 
     /** [request] no se pudo ni empezar. */
     fun onBlocked(request: AgentRequest, reason: String) {
-        when (request) {
-            is AgentRequest.SendCoupon -> tools.onCouponResolved(keepNumbers = true)
-            AgentRequest.CheckBalance -> tools.onBalanceResolved()
-            is AgentRequest.FillForm, is AgentRequest.OpenScreen, AgentRequest.End -> return
+        val isTold = when (request) {
+            is AgentRequest.SendCoupon -> tools.onCouponResolved(keepNumbers = true, reason)
+            AgentRequest.CheckBalance -> tools.onBalanceResolved(reason)
+            is AgentRequest.FillForm, is AgentRequest.OpenScreen, is AgentRequest.SearchHistory,
+            AgentRequest.End -> return
         }
         refresh()
-        tell(reason)
+        if (!isTold) tell(reason)
     }
 
     /** Cómo va el último vale; [outcome] es lo mismo que se le muestra al usuario. */
@@ -179,22 +190,21 @@ class AgentViewModel(
         val reply = answer?.reply
         // Si no se sabe qué vale está mal, no hay números que corregir todavía.
         val isWrong = reply is Fise.Wrong && answer.doubt.isEmpty() && answer.rejected.isEmpty()
-        tools.onCouponResolved(keepNumbers = status is CouponStatus.NotSent || isWrong)
-        refresh()
         // Un SMS desconocido se ve en la pantalla, pero su texto no se le pasa a quien puede actuar.
-        tell(
-            if (reply is Fise.SyntaxError) "FISE respondió un mensaje que la app no reconoce. " +
-                    "El usuario puede leerlo en la pantalla. No se sabe si ingresó dinero."
-            else outcome.asText()
-        )
+        val text = if (reply is Fise.SyntaxError) "FISE respondió un mensaje que la app no reconoce. " +
+                "El usuario puede leerlo en la pantalla. No se sabe si ingresó dinero."
+        else outcome.asText()
+        val isTold = tools.onCouponResolved(keepNumbers = status is CouponStatus.NotSent || isWrong, text)
+        refresh()
+        if (!isTold) tell(text)
     }
 
     fun onBalance(balance: BalanceUiState) {
         if (!tools.state.value.isAwaitingBalance || !hasStartedBalance || balance.isChecking) return
         val text = balance.error ?: balance.last?.let { "Saldo contable: ${it.label}." } ?: return
-        tools.onBalanceResolved()
+        val isTold = tools.onBalanceResolved(text)
         refresh()
-        tell(text)
+        if (!isTold) tell(text)
     }
 
     private fun refresh() = _uiState.update {

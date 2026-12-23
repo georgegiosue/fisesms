@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import xyz.ggeorge.components.FormFiseComponent
+import xyz.ggeorge.components.FormGuide
 import xyz.ggeorge.components.camera.RealtimeVision
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.FiseAgent
@@ -62,7 +63,8 @@ import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 fun ProcessRoute(
     vm: FiseViewModel,
     settingsViewModel: SettingsViewModel,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    guide: FormGuide
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
@@ -79,7 +81,8 @@ fun ProcessRoute(
         onSend = vm::sendCoupon,
         onCheckBalance = vm::checkBalance,
         onOpenResult = { vm.openResult() },
-        onPhotoCaptured = vm::scanCoupon
+        onPhotoCaptured = vm::scanCoupon,
+        guide = guide
     )
 }
 
@@ -96,7 +99,8 @@ private fun ProcessScreen(
     onSend: () -> Unit,
     onCheckBalance: () -> Unit,
     onOpenResult: () -> Unit,
-    onPhotoCaptured: (String?) -> Unit
+    onPhotoCaptured: (String?) -> Unit,
+    guide: FormGuide
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -153,7 +157,8 @@ private fun ProcessScreen(
                 else -> "Enviar"
             },
             canSubmit = Fise.ToSend(dni, code).isComplete && !state.coupon.isInFlight,
-            onSubmit = { withSmsPermission(onSend) }
+            onSubmit = { withSmsPermission(onSend) },
+            guide = guide
         )
 
         // (4) Último vale: solo un resumen, el resultado completo se abre aparte

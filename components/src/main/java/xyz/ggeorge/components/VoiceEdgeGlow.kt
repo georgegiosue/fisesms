@@ -218,7 +218,9 @@ internal class GlowMotion {
         reveal = (reveal + dt / REVEAL).coerceAtMost(1f)
         // Al apagarse conserva su brillo y su giro: solo se desvanece.
         if (!isOff) {
-            brightness += (state.brightness - brightness) * approach(dt, SETTLE)
+            // Al escuchar parte de una luz más tenue: la voz del usuario la enciende del todo.
+            val lift = if (state == VoiceGlowState.LISTENING) (1f - state.brightness) * level else 0f
+            brightness += (state.brightness + lift - brightness) * approach(dt, SETTLE)
             speed += (state.degreesPerSecond - speed) * approach(dt, SETTLE)
         }
         val target = if (state == VoiceGlowState.LISTENING || state == VoiceGlowState.SPEAKING) volume else 0f
@@ -255,7 +257,7 @@ internal class GlowMotion {
         get() = when (this) {
             VoiceGlowState.OFF -> 0f
             VoiceGlowState.CONNECTING -> 0.45f
-            VoiceGlowState.LISTENING -> 0.7f
+            VoiceGlowState.LISTENING -> 0.55f
             VoiceGlowState.SPEAKING -> 1f
         }
 

@@ -22,6 +22,21 @@ class LevelMeterTest {
     }
 
     @Test
+    fun `una voz baja se nota y el ruido constante no`() {
+        val meter = SpeechMeter()
+        repeat(60) { meter.update(tone(150)) }
+        var level = 0f
+        repeat(5) { level = meter.update(tone(700)) }
+        assertTrue("voz baja: $level", level > 0.6f)
+
+        // Un motor cerca: al principio parece voz, pero se aprende como ruido.
+        repeat(60_000 / 30) { level = meter.update(tone(1_500)) }
+        assertTrue("ruido: $level", level < 0.1f)
+        repeat(5) { level = meter.update(tone(6_000)) }
+        assertTrue("voz con ruido: $level", level > 0.6f)
+    }
+
+    @Test
     fun `sube rapido, baja despacio y termina en silencio`() {
         val meter = LevelMeter()
         repeat(3) { meter.update(tone(30_000)) }

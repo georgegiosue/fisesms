@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
+import xyz.ggeorge.components.FormGuide
 import xyz.ggeorge.components.OrbState
 import xyz.ggeorge.components.SignalOrb
 import xyz.ggeorge.components.VoiceEdgeGlow
@@ -134,7 +136,9 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val app = application as FiseSMSApp
-                SettingsViewModel(app.settingsRepository, app.agentProviderRepository)
+                SettingsViewModel(
+                    app.settingsRepository, app.agentProviderRepository, app.agentLogRepository
+                )
             }
         }
     }
@@ -161,7 +165,8 @@ class MainActivity : ComponentActivity() {
                     },
                     sims = {
                         activeSims(app)?.associate { it.simSlotIndex + 1 to it.subscriptionId }
-                    }
+                    },
+                    openLog = app.agentLogRepository::open
                 )
             }
         }
@@ -214,6 +219,7 @@ fun ActivityContent(
     val agentStatus = agentViewModel.uiState.collectAsStateWithLifecycle().value.status
     val showAgent = agentStatus != AgentStatus.Off
     val hasAgent by agentViewModel.isAvailable.collectAsStateWithLifecycle()
+    val guide = remember { FormGuide() }
     var agentHome by remember { mutableStateOf(Offset.Zero) }
     val showResult = processUiState.isResultOpen && outcome != null
 
@@ -226,6 +232,10 @@ fun ActivityContent(
             )
         }
     }
+
+    // Al volver otro día, una búsqueda olvidada parecería que faltan vales.
+    val hasLeftHistory = currentDestination != null && !currentDestination.hasRoute<Transactions>()
+    LaunchedEffect(hasLeftHistory) { if (hasLeftHistory) historyViewModel.onSearch("") }
 
     fun openTab(route: Any) = navController.navigate(route) {
         popUpTo(navController.graph.findStartDestination().id) {
@@ -304,7 +314,8 @@ fun ActivityContent(
                 ProcessRoute(
                     vm = viewModel,
                     settingsViewModel = settingsViewModel,
-                    snackbarHostState = snackbarHostState
+                    snackbarHostState = snackbarHostState,
+                    guide = guide
                 )
             }
             composable<Transactions> {
@@ -332,7 +343,8 @@ fun ActivityContent(
                 onClose = viewModel::closeResult,
                 onRetry = viewModel::sendCoupon,
                 onClaimAgent = { agent -> settingsViewModel.setAgentDocument(agent.document) },
-                isNew = processUiState.isResultNew
+                isNew = processUiState.isResultNew,
+                isBeingTold = agentStatus == AgentStatus.Speaking
             )
         }
     }
@@ -346,7 +358,9 @@ fun ActivityContent(
         AgentOverlay(
             vm = agentViewModel,
             fiseViewModel = viewModel,
+            historyViewModel = historyViewModel,
             settingsViewModel = settingsViewModel,
+            guide = guide,
             home = { agentHome },
             onOpenScreen = { screen ->
                 openTab(

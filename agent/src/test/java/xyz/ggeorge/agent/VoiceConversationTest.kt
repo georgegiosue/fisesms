@@ -24,12 +24,16 @@ class VoiceConversationTest {
     private class Session(val config: VoiceSessionConfig) : VoiceSession {
         val incoming = Channel<VoiceEvent>(Channel.UNLIMITED)
         val texts = mutableListOf<String>()
+        val urgent = mutableListOf<String>()
         val responses = mutableListOf<Pair<String, VoiceToolResult>>()
         var audioBlocks = 0
         var isClosed = false
         override val events = incoming.receiveAsFlow()
         override fun sendAudio(pcm: ByteArray) { audioBlocks++ }
-        override fun sendText(text: String) { texts += text }
+        override fun sendText(text: String, isUrgent: Boolean) {
+            texts += text
+            if (isUrgent) urgent += text
+        }
         override fun respondToTool(call: VoiceEvent.ToolCall, result: VoiceToolResult) {
             responses += call.id to result
         }
@@ -48,7 +52,11 @@ class VoiceConversationTest {
             capture = onCapture
             focusLost.await()
         }
-        override fun play(pcm: ByteArray) { isPlaying.value = true }
+        var played = 0
+        override fun play(pcm: ByteArray) {
+            played++
+            isPlaying.value = true
+        }
         override fun stopPlayback() { isPlaying.value = false }
     }
 
@@ -57,7 +65,10 @@ class VoiceConversationTest {
     private val audio = Audio()
     private val executed = mutableListOf<String>()
 
+    private var clock: () -> Long = { 0 }
+
     private val conversation = VoiceConversation(
+        now = { clock() },
         agent = object : VoiceAgent {
             override val provider = VoiceProvider("prueba", "Prueba", "")
             override val audioFormat = VoiceAudioFormat(8_000, 8_000)
@@ -124,6 +135,110 @@ class VoiceConversationTest {
         assertEquals(1, audio.openings)
         assertEquals(1, session.audioBlocks)
         assertFalse(result.isCompleted)
+    }
+
+    @Test
+    fun `el informe cuenta tiempos, cortes y fallos, sin nada de lo que se dijo`() = runTest {
+        clock = { testScheduler.currentTime }
+        val result = backgroundScope.async { conversation.run() }
+        runCurrent()
+        wait(2_000)
+        emit(VoiceEvent.Ready)
+
+        // El usuario habla, calla y el agente tarda 1,5 s en contestar.
+        audio.micLevel.value = 0.8f
+        audio.capture(byteArrayOf(0, 0))
+        audio.micLevel.value = 0f
+        wait(1_500)
+        audio.capture(byteArrayOf(0, 0))
+        emit(VoiceEvent.UserText("mi DNI es 12345678"), VoiceEvent.Audio(byteArrayOf(0, 0)))
+        // Lo que oye el micrófono mientras suena el agente puede ser él mismo.
+        audio.micLevel.value = 0.8f
+        audio.capture(byteArrayOf(0, 0))
+        wait(1_000)
+        emit(VoiceEvent.Audio(byteArrayOf(0, 0)))
+
+        emit(VoiceEvent.ToolCall("1", "fallar", mapOf("numero" to "12345678")))
+        emit(VoiceEvent.ToolCall("2", "sumar", emptyMap()))
+        audio.isPlaying.value = false
+        wait(700)
+        emit(VoiceEvent.Audio(byteArrayOf(0, 0)), VoiceEvent.GenerationComplete)
+        conversation.tell("aviso")
+        wait(900)
+        emit(VoiceEvent.Audio(byteArrayOf(0, 0)), VoiceEvent.Audio(byteArrayOf(0, 0)))
+        emit(VoiceEvent.Closed(VoiceCloseReason.OTHER, 1011))
+        wait(1_000)
+        emit(VoiceEvent.Ready, closed(VoiceCloseReason.QUOTA_EXCEEDED))
+
+        assertEquals(VoiceStopReason.QUOTA, result.await())
+        val report = conversation.report
+        assertEquals(2_000L, report.connectMs)
+        assertEquals(listOf(1_500L), report.reactionsMs)
+        assertEquals(listOf(700L, 900L), report.announcementsMs)
+        assertEquals(
+            listOf(VoiceDrop(VoiceCloseReason.OTHER, 1011), VoiceDrop(VoiceCloseReason.QUOTA_EXCEEDED, null)),
+            report.drops
+        )
+        assertEquals(2, report.toolCalls)
+        // Un nombre que se inventó el modelo tampoco se guarda.
+        assertEquals(listOf(VoiceToolFailure("desconocida", isTimeout = false)), report.toolFailures)
+        assertEquals(7_100L, report.durationMs)
+        assertEquals(VoiceStopReason.QUOTA, report.stop)
+        assertFalse(report.toString().contains("12345678"))
+    }
+
+    @Test
+    fun `si la termina el usuario tambien hay informe`() = runTest {
+        val result = begin()
+        result.cancel()
+        runCurrent()
+        assertEquals(null, conversation.report.stop)
+        assertTrue(conversation.report.drops.isEmpty())
+    }
+
+    @Test
+    fun `un aviso calla lo que se estaba diciendo y se cuenta ya`() = runTest {
+        begin()
+        val old = VoiceEvent.Audio(byteArrayOf(0, 0))
+        emit(VoiceEvent.AgentText("Mientras tanto le explico"), old)
+        assertTrue(audio.isPlaying.value)
+
+        conversation.tell("ingresó dinero")
+        assertFalse(audio.isPlaying.value)
+        assertEquals(listOf("ingresó dinero"), session.urgent)
+        // El resto de la frase vieja, que venía en camino, ya no se oye ni se lee.
+        emit(old, VoiceEvent.AgentText(" muchas cosas"))
+        assertEquals(1, audio.played)
+        emit(VoiceEvent.Interrupted, VoiceEvent.AgentText("Listo."), VoiceEvent.Audio(byteArrayOf(1, 1)))
+        assertEquals(2, audio.played)
+        assertEquals("Listo.", conversation.state.value.caption)
+    }
+
+    @Test
+    fun `tras un aviso no se pierde la respuesta aunque nadie confirme el corte`() = runTest {
+        begin()
+        // Ya había llegado todo: lo siguiente es la respuesta.
+        emit(VoiceEvent.Audio(byteArrayOf(0, 0)), VoiceEvent.GenerationComplete)
+        conversation.tell("uno")
+        emit(VoiceEvent.Audio(byteArrayOf(1, 1)))
+        assertEquals(2, audio.played)
+        // Seguía llegando y el proveedor no dice que cortó.
+        conversation.tell("dos")
+        wait(2_000)
+        emit(VoiceEvent.Audio(byteArrayOf(2, 2)))
+        assertEquals(3, audio.played)
+    }
+
+    @Test
+    fun `un aviso que no llego a contarse se repite al reconectar, y solo ese`() = runTest {
+        begin()
+        conversation.tell("contado")
+        emit(VoiceEvent.AgentText("Listo."), VoiceEvent.TurnComplete)
+        conversation.tell("perdido")
+        emit(closed(VoiceCloseReason.NO_NETWORK))
+        wait(1_000)
+        emit(VoiceEvent.Ready)
+        assertEquals(listOf("sigue\nperdido"), session.texts)
     }
 
     @Test

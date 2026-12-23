@@ -110,7 +110,7 @@ class GeminiMessagesTest {
     fun `un mensaje desconocido o roto no rompe la sesion`() {
         listOf(
             """{"usageMetadata":{"totalTokenCount":12}}""",
-            """{"serverContent":{"generationComplete":true,"modelTurn":{"parts":[{"inlineData":{"data":"%%"}}]}}}""",
+            """{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"%%"}}]}}}""",
             """{"serverContent":null,"toolCall":{"functionCalls":[{"name":"sin_id"},7]}}""",
             "[]", "", "esto no es JSON"
         ).forEach { assertEquals(it, emptyList<VoiceEvent>(), GeminiMessages.parse(it)) }
@@ -134,5 +134,18 @@ class GeminiMessagesTest {
         assertEquals(VoiceCloseReason.QUOTA_EXCEEDED, GeminiMessages.closeReason(1011, "You exceeded your current quota"))
         assertEquals(VoiceCloseReason.OTHER, GeminiMessages.closeReason(1011, "Internal error"))
         assertEquals(VoiceCloseReason.QUOTA_EXCEEDED, GeminiMessages.closeReason(httpStatus = 429))
+    }
+
+    @Test
+    fun `un aviso urgente es un turno completo del usuario, que corta al modelo`() {
+        assertEquals(
+            """{"clientContent":{"turns":[{"role":"user","parts":[{"text":"aviso"}]}],"turnComplete":true}}""",
+            GeminiMessages.urgentText("aviso")
+        )
+        assertEquals(
+            listOf(VoiceEvent.GenerationComplete),
+            GeminiMessages.parse("""{"serverContent":{"generationComplete":true}}""")
+        )
+        assertTrue(GeminiMessages.audio(byteArrayOf(0, 0), 8_000).contains("audio/pcm;rate=8000"))
     }
 }

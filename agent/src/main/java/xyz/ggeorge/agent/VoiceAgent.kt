@@ -33,14 +33,22 @@ interface VoiceSession {
      */
     val events: Flow<VoiceEvent>
 
+    /** Cómo va subiendo la voz, para el informe. */
+    val uplink: VoiceUplink get() = VoiceUplink()
+
     /**
      * Envía audio del micrófono con el formato de entrada de [VoiceAgent.audioFormat]. No espera: si
-     * aún no llegó [VoiceEvent.Ready] o la red va lenta, el bloque se descarta en vez de acumularse.
+     * aún no llegó [VoiceEvent.Ready], el bloque se descarta. Con la red lenta se puede bajar la
+     * calidad, y solo se descarta antes que acumular segundos de retraso.
      */
     fun sendAudio(pcm: ByteArray)
 
-    /** Le cuenta algo al modelo sin que lo diga el usuario. No hace nada si la sesión no está lista. */
-    fun sendText(text: String)
+    /**
+     * Le cuenta algo al modelo sin que lo diga el usuario. No hace nada si la sesión no está lista.
+     *
+     * @param isUrgent corta lo que el modelo esté diciendo; si no, puede esperar a que termine.
+     */
+    fun sendText(text: String, isUrgent: Boolean = false)
 
     /** Responde a [call]. No hace nada si la sesión ya se cerró. */
     fun respondToTool(call: VoiceEvent.ToolCall, result: VoiceToolResult)

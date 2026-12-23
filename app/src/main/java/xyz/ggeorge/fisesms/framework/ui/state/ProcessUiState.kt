@@ -7,7 +7,7 @@ import java.util.Date
 /** Todo lo que muestra Procesar, salvo el texto del formulario. */
 data class ProcessUiState(
     val coupon: CouponStatus = CouponStatus.Idle,
-    /** El resultado ocupa toda la pantalla hasta que el usuario lo cierra. */
+    /** El resultado ocupa toda la pantalla hasta que el usuario lo cierra, o sola si ingresó dinero. */
     val isResultOpen: Boolean = false,
     /** El usuario aún no ha visto este resultado; solo entonces se celebra con confeti. */
     val isResultNew: Boolean = false,

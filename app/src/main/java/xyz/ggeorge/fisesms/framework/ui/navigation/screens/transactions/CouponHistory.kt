@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import xyz.ggeorge.components.FiseVoucher
@@ -51,18 +55,43 @@ internal fun groupByMonth(
         )
     }
 
-/** Los vales canjeados, dibujados enteros y ordenados por día, como el fajo que guarda el agente. */
+/**
+ * Los vales canjeados, dibujados enteros y ordenados por día, como el fajo que guarda el agente.
+ *
+ * @param isSearching solo son los encontrados: su suma no es lo que ingresó en el mes.
+ */
 @Composable
-internal fun CouponHistory(coupons: List<Fise.Processed>) {
+internal fun CouponHistory(coupons: List<Fise.Processed>, isSearching: Boolean = false) {
     val months = remember(coupons) { groupByMonth(coupons) }
+    val list = rememberLazyListState()
+    LaunchedEffect(coupons, isSearching) { list.scrollToItem(0) }
 
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp)
     ) {
+        if (isSearching) item(key = "encontrados") {
+            Total(
+                label = if (coupons.size == 1) "1 vale encontrado" else "${coupons.size} vales encontrados",
+                total = coupons.sumOf { it.amount ?: 0.0 },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
         months.forEachIndexed { index, month ->
             item(key = "mes ${month.label}") {
-                MonthHeader(month, Modifier.padding(top = if (index == 0) 0.dp else 28.dp))
+                if (isSearching) Text(
+                    text = month.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 20.dp)
+                )
+                else Total(
+                    label = month.label,
+                    total = month.total,
+                    detail = if (month.count == 1) "Ingresaron con 1 vale" else "Ingresaron con ${month.count} vales",
+                    modifier = Modifier.padding(top = if (index == 0) 0.dp else 28.dp)
+                )
             }
             month.days.forEach { day ->
                 item(key = "día ${month.label} ${day.label}") {
@@ -70,7 +99,7 @@ internal fun CouponHistory(coupons: List<Fise.Processed>) {
                         text = day.label,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier
-                            .padding(top = 20.dp)
+                            .padding(top = if (isSearching) 4.dp else 20.dp)
                             .semantics { heading() }
                     )
                 }
@@ -115,16 +144,16 @@ private fun CouponItem(coupon: Fise.Processed, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MonthHeader(month: CouponMonth, modifier: Modifier = Modifier) {
+private fun Total(label: String, total: Double, modifier: Modifier = Modifier, detail: String? = null) {
     Column(modifier = modifier.semantics(mergeDescendants = true) { heading() }) {
         Text(
-            text = month.label,
+            text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(text = formatSoles(month.total), style = MaterialTheme.typography.headlineLarge)
-        Text(
-            text = if (month.count == 1) "Ingresaron con 1 vale" else "Ingresaron con ${month.count} vales",
+        Text(text = formatSoles(total), style = MaterialTheme.typography.headlineLarge)
+        if (detail != null) Text(
+            text = detail,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -18,16 +18,31 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import xyz.ggeorge.core.domain.Fise
 
+/** @param guide la bolita con la que el agente señala lo que escribe. */
 @Composable
 fun FormFiseComponent(
     dni: String,
@@ -37,7 +52,8 @@ fun FormFiseComponent(
     submitLabel: String,
     canSubmit: Boolean,
     onSubmit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    guide: FormGuide? = null
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -54,7 +70,9 @@ fun FormFiseComponent(
             label = "DNI",
             hint = "DNI del beneficiario",
             length = Fise.ToSend.DNI_LENGTH,
-            imeAction = ImeAction.Next
+            imeAction = ImeAction.Next,
+            guide = guide,
+            guideField = GuideField.DNI
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -66,6 +84,8 @@ fun FormFiseComponent(
             hint = "Ejemplo: 05-04-23-123456-1",
             length = Fise.ToSend.CODE_LENGTH,
             imeAction = ImeAction.Done,
+            guide = guide,
+            guideField = GuideField.CODE,
             visualTransformation = CouponCodeTransformation
         )
 
@@ -95,14 +115,24 @@ private fun DigitsField(
     hint: String,
     length: Int,
     imeAction: ImeAction,
+    guide: FormGuide?,
+    guideField: GuideField,
     visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
+    val textStyle = LocalTextStyle.current.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium)
+    var field by remember { mutableStateOf(Rect.Zero) }
+    var clearButton by remember { mutableStateOf(Rect.Zero) }
+    val writing = guide?.writing(guideField)
+    if (writing != null) ReportDigits(guide, guideField, value, visualTransformation, textStyle, field, clearButton)
+
     OutlinedTextField(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { field = Rect(it.positionInWindow(), it.size.toSize()) },
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
-        textStyle = LocalTextStyle.current.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium),
+        textStyle = textStyle,
         shape = RoundedCornerShape(16.dp),
         label = { Text(label) },
         supportingText = {
@@ -116,7 +146,12 @@ private fun DigitsField(
         },
         trailingIcon = {
             if (value.isNotEmpty()) {
-                IconButton(onClick = { onValueChange("") }) {
+                IconButton(
+                    onClick = { onValueChange("") },
+                    modifier = Modifier.onGloballyPositioned {
+                        clearButton = Rect(it.positionInWindow(), it.size.toSize())
+                    }
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Clear,
                         contentDescription = "Borrar $label"
@@ -124,10 +159,44 @@ private fun DigitsField(
                 }
             }
         },
-        visualTransformation = visualTransformation,
+        visualTransformation = if (writing == null) visualTransformation
+        else RevealTransformation(visualTransformation, writing.shown),
         keyboardOptions = KeyboardOptions(
             imeAction = imeAction,
             keyboardType = KeyboardType.Number
         )
     )
 }
+
+/**
+ * Le dice a [guide] dónde cae cada dígito. El campo no lo cuenta, así que se mide el mismo texto con
+ * la misma letra; el botón de borrar está centrado con él y marca su altura.
+ */
+@Composable
+private fun ReportDigits(
+    guide: FormGuide,
+    guideField: GuideField,
+    value: String,
+    visualTransformation: VisualTransformation,
+    textStyle: TextStyle,
+    field: Rect,
+    clearButton: Rect
+) {
+    val measurer = rememberTextMeasurer()
+    val carets = remember(value, textStyle, measurer) {
+        val shown = visualTransformation.filter(AnnotatedString(value))
+        val layout = measurer.measure(shown.text, textStyle, softWrap = false, maxLines = 1)
+        List(value.length + 1) {
+            layout.getHorizontalPosition(shown.offsetMapping.originalToTransformed(it), usePrimaryDirection = true)
+        }
+    }
+    // Va un poco por delante: encima de un dígito no dejaría leerlo.
+    val padding = with(LocalDensity.current) { (TextFieldPadding + GuideRadius + 2.dp).toPx() }
+    if (field != Rect.Zero && clearButton != Rect.Zero) SideEffect {
+        guide.place(guideField, DigitPlaces(field.left + padding, clearButton.left, clearButton.center.y, carets))
+    }
+    DisposableEffect(guide, guideField) { onDispose { guide.forget(guideField) } }
+}
+
+/** El margen con el que Material dibuja el texto de un campo. */
+private val TextFieldPadding = 16.dp

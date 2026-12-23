@@ -24,10 +24,13 @@ sealed interface VoiceEvent {
     /** Esas llamadas ya no esperan respuesta. Lo que hayan guardado sigue siendo válido. */
     data class ToolCancelled(val ids: List<String>) : VoiceEvent
 
+    /** Ya llegó todo lo que iba a decir, aunque todavía se esté oyendo. No todos lo avisan. */
+    data object GenerationComplete : VoiceEvent
+
     data object TurnComplete : VoiceEvent
 
-    /** La sesión terminó sin que la app lo pidiera. No llega nada más. */
-    data class Closed(val reason: VoiceCloseReason) : VoiceEvent
+    /** La sesión terminó sin que la app lo pidiera. No llega nada más. [code] es el del servidor. */
+    data class Closed(val reason: VoiceCloseReason, val code: Int? = null) : VoiceEvent
 }
 
 enum class VoiceCloseReason { NO_NETWORK, INVALID_CREDENTIAL, QUOTA_EXCEEDED, SESSION_EXPIRED, OTHER }

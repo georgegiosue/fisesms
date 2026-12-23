@@ -9,12 +9,15 @@ import timber.log.Timber
 import xyz.ggeorge.fisesms.data.FiseRepository
 import xyz.ggeorge.fisesms.data.database.AppDatabase
 import xyz.ggeorge.fisesms.data.settings.AgentKeySource
+import xyz.ggeorge.fisesms.data.settings.AgentLogRepository
 import xyz.ggeorge.fisesms.data.settings.AgentProviderRepository
 import xyz.ggeorge.fisesms.data.settings.KeystoreCipher
 import xyz.ggeorge.fisesms.data.settings.SettingsRepository
 import xyz.ggeorge.fisesms.data.settings.agentDataStore
+import xyz.ggeorge.fisesms.data.settings.agentLogDataStore
 import xyz.ggeorge.fisesms.framework.logger.ReleaseTree
 import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
+import xyz.ggeorge.fisesms.framework.ui.lib.networkKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import xyz.ggeorge.agent.VoiceAgent
@@ -49,6 +52,10 @@ class FiseSMSApp : Application() {
             providers = listOf(GeminiVoiceAgent.PROVIDER),
             builtIn = mapOf(GeminiVoiceAgent.PROVIDER.id to BuildConfig.GEMINI_API_KEY)
         )
+    }
+
+    val agentLogRepository by lazy {
+        AgentLogRepository(agentLogDataStore, applicationScope, network = { networkKind(this) })
     }
 
     /** Uno por cada proveedor de [agentProviderRepository]. */

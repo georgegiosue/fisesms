@@ -6,7 +6,7 @@ import xyz.ggeorge.agent.VoiceAudioFormat
 /** Micrófono y altavoz de una conversación. */
 interface VoiceAudio {
 
-    /** Volumen del micrófono, de 0 a 1 y suavizado. */
+    /** Volumen de quien habla por el micrófono, de 0 a 1, suavizado y sin el ruido de fondo. */
     val micLevel: StateFlow<Float>
 
     /** Volumen de la voz del agente en el momento en que se oye, de 0 a 1 y suavizado. */
@@ -14,6 +14,9 @@ interface VoiceAudio {
 
     /** Se está oyendo al agente. Dura más que la llegada del audio, que viene adelantado. */
     val isPlaying: StateFlow<Boolean>
+
+    /** Veces que la voz se cortó a mitad de frase por no llegar a tiempo. Nunca vuelve a cero. */
+    val playbackCuts: Int get() = 0
 
     /**
      * Abre el micrófono y el altavoz hasta que se cancele, y al terminar deja el audio del teléfono

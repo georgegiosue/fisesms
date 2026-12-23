@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import xyz.ggeorge.fisesms.data.settings.AgentLogEntry
+import xyz.ggeorge.fisesms.data.settings.AgentLogRepository
 import xyz.ggeorge.fisesms.data.settings.AgentProviderOption
 import xyz.ggeorge.fisesms.data.settings.AgentProviderRepository
 import xyz.ggeorge.fisesms.data.settings.AppSettings
@@ -13,8 +15,16 @@ import xyz.ggeorge.fisesms.data.settings.SettingsRepository
 
 class SettingsViewModel(
     private val repository: SettingsRepository,
-    private val agentProvider: AgentProviderRepository
+    private val agentProvider: AgentProviderRepository,
+    private val agentLogs: AgentLogRepository
 ) : ViewModel() {
+
+    val agentLog: StateFlow<List<AgentLogEntry>> = agentLogs.entries
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun clearAgentLog() {
+        viewModelScope.launch { agentLogs.clear() }
+    }
 
     /** Qué proveedores hay y si tienen clave: la clave guardada no vuelve a la pantalla. */
     val agentProviders: StateFlow<List<AgentProviderOption>> = agentProvider.options

@@ -29,6 +29,9 @@ sealed interface AgentRequest {
     data class SendCoupon(val coupon: Fise.ToSend) : AgentRequest
     data object CheckBalance : AgentRequest
     data class OpenScreen(val screen: AppScreen) : AgentRequest
+
+    /** Escribe [text] en el buscador del historial, a la vista del usuario. */
+    data class SearchHistory(val text: String) : AgentRequest
     data object End : AgentRequest
 }
 

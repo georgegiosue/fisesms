@@ -17,16 +17,22 @@ internal class VoiceSpeaker(
     sampleRate: Int,
     sessionId: Int,
     private val level: MutableStateFlow<Float>,
-    private val isPlaying: MutableStateFlow<Boolean>
+    private val isPlaying: MutableStateFlow<Boolean>,
+    onCut: () -> Unit
 ) {
     private class Mark(val endFrame: Int, val pcm: ByteArray, val offset: Int, val length: Int)
 
     private val lock = Any()
+    private val bytesPerMs = sampleRate / 1000 * BYTES_PER_FRAME
     private val sliceBytes = sampleRate / 1000 * SLICE_MS * BYTES_PER_FRAME
     private val meter = LevelMeter()
 
     private val pending = ArrayDeque<ByteArray>()
     private var pendingOffset = 0
+
+    /** No queda nada sonando: lo siguiente pasa antes por [gate]. */
+    private var isDry = true
+    private val gate = PlaybackGate(onCut)
 
     /** Trozos ya entregados al altavoz, para mover el volumen cuando suenan y no al escribirlos. */
     private val marks = ArrayDeque<Mark>()
@@ -69,6 +75,8 @@ internal class VoiceSpeaker(
         pendingOffset = 0
         marks.clear()
         writtenFrames = 0
+        isDry = true
+        gate.reset()
         if (track.state == AudioTrack.STATE_INITIALIZED) {
             track.pause()
             track.flush()
@@ -85,10 +93,11 @@ internal class VoiceSpeaker(
         var lastAdvance = SystemClock.elapsedRealtime()
         while (true) {
             val hasMore = synchronized(lock) {
-                write()
+                val now = SystemClock.elapsedRealtime()
+                if (isDry && pending.isNotEmpty() && gate.canPlay(queuedMs(), now)) isDry = false
+                if (!isDry) write()
                 val head = track.playbackHeadPosition
                 updateLevel(head)
-                val now = SystemClock.elapsedRealtime()
                 if (head != lastHead) {
                     lastHead = head
                     lastAdvance = now
@@ -97,6 +106,10 @@ internal class VoiceSpeaker(
                 val isStalled = now - lastAdvance > STALL_MS
                 val playing = pending.isNotEmpty() || (head < writtenFrames && !isStalled)
                 isPlaying.value = playing
+                if (pending.isEmpty() && (head >= writtenFrames || isStalled) && !isDry) {
+                    isDry = true
+                    gate.onDry(now)
+                }
                 if (!playing) marks.clear()
                 playing || level.value > 0f
             }
@@ -108,6 +121,8 @@ internal class VoiceSpeaker(
             }
         }
     }
+
+    private fun queuedMs() = (pending.sumOf { it.size } - pendingOffset).toLong() / bytesPerMs
 
     private fun write() {
         while (true) {

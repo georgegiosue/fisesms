@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import xyz.ggeorge.core.domain.FiseAgent
 import xyz.ggeorge.fisesms.data.settings.AgentKeySource
+import xyz.ggeorge.fisesms.data.settings.AgentLogEntry
 import xyz.ggeorge.fisesms.data.settings.AgentProviderOption
 import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.lib.activeSims
@@ -78,17 +80,20 @@ import xyz.ggeorge.fisesms.framework.ui.lib.showPermissionDenied
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.ScreenTitle
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 
-private enum class SettingsDialog { AGENT, ALIAS, SERVICE_NUMBER, SIM, AGENT_PROVIDER }
+private enum class SettingsDialog { AGENT, ALIAS, SERVICE_NUMBER, SIM, AGENT_PROVIDER, AGENT_LOG }
 
 @Composable
 fun SettingsRoute(viewModel: SettingsViewModel, snackbarHostState: SnackbarHostState) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val agentProviders by viewModel.agentProviders.collectAsStateWithLifecycle()
+    val agentLog by viewModel.agentLog.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     SettingsScreen(
         settings = settings,
         agentProviders = agentProviders,
+        agentLog = agentLog,
+        onClearAgentLog = viewModel::clearAgentLog,
         snackbarHostState = snackbarHostState,
         onAgentProviderChange = { id, key ->
             viewModel.setAgentProvider(id, key) {
@@ -108,6 +113,8 @@ fun SettingsRoute(viewModel: SettingsViewModel, snackbarHostState: SnackbarHostS
 private fun SettingsScreen(
     settings: AppSettings,
     agentProviders: List<AgentProviderOption>,
+    agentLog: List<AgentLogEntry>,
+    onClearAgentLog: () -> Unit,
     snackbarHostState: SnackbarHostState,
     onAgentProviderChange: (id: String, key: String?) -> Unit,
     onAgentChange: (String) -> Unit,
@@ -190,6 +197,12 @@ private fun SettingsScreen(
                 value = agentProviders.find { it.isSelected && it.key != AgentKeySource.NONE }
                     ?.provider?.name ?: "Sin clave"
             ) { openDialog = SettingsDialog.AGENT_PROVIDER }
+            if (agentLog.isNotEmpty()) ValueRow(
+                icon = Icons.Filled.Timeline,
+                title = "Registro del agente",
+                description = "Tiempos, cortes y errores",
+                value = agentLog.size.toString()
+            ) { openDialog = SettingsDialog.AGENT_LOG }
             SwitchRow(
                 icon = Icons.Filled.PhotoCamera,
                 title = "Escanear vale con la cámara",
@@ -252,6 +265,12 @@ private fun SettingsScreen(
         SettingsDialog.AGENT_PROVIDER -> AgentProviderDialog(
             options = agentProviders,
             onSave = onAgentProviderChange,
+            onDismiss = closeDialog
+        )
+
+        SettingsDialog.AGENT_LOG -> AgentLogDialog(
+            entries = agentLog,
+            onClear = onClearAgentLog,
             onDismiss = closeDialog
         )
 

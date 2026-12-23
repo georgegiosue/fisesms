@@ -15,14 +15,20 @@ internal class ToolCalls(
     private val scope: CoroutineScope,
     private val toolbox: VoiceToolbox,
     private val session: VoiceSession,
-    private val timeoutMs: Long
+    private val timeoutMs: Long,
+    private val recorder: VoiceRecorder
 ) {
     private val jobs = mutableMapOf<String, Job>()
 
     fun start(call: VoiceEvent.ToolCall) {
         // La misma llamada repetida no se ejecuta dos veces: podría enviar algo de nuevo.
         if (call.id in jobs) return
-        jobs[call.id] = scope.launch { session.respondToTool(call, execute(call)) }
+        recorder.onToolCall()
+        jobs[call.id] = scope.launch {
+            val result = execute(call)
+            recorder.onTold()
+            session.respondToTool(call, result)
+        }
     }
 
     fun cancel(ids: List<String>) = ids.forEach { jobs[it]?.cancel() }
@@ -30,11 +36,13 @@ internal class ToolCalls(
     private suspend fun execute(call: VoiceEvent.ToolCall): VoiceToolResult = try {
         withTimeoutOrNull(timeoutMs) { toolbox.execute(call.name, call.args) }
             ?: failure("La herramienta tardó demasiado y no se sabe si terminó. Comprueba antes de repetir.")
+                .also { recorder.onToolFailure(call.name, isTimeout = true) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         // Sin el mensaje ni los argumentos: pueden llevar datos personales.
         Timber.tag("ToolCalls").e("Falló la herramienta %s: %s", call.name, e.javaClass.simpleName)
+        recorder.onToolFailure(call.name, isTimeout = false)
         failure("La herramienta falló. Dile al usuario que no se pudo hacer.")
     }
 

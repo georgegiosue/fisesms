@@ -46,6 +46,23 @@ class TransactionOutcomeTest {
     }
 
     @Test
+    fun `solo se cierra sola si ingreso dinero y no hay nada mas que leer`() {
+        val processed = Fise.Processed(sent.dni, sent.code, 20.0)
+        assertTrue(answered(processed)!!.canCloseItself)
+        listOf(
+            // Al confirmarse este se supo que otro fue rechazado: hay que verlo.
+            outcome(CouponStatus.Answered(processed, sent, rejected = listOf(Fise.ToSend("87654321", "0505250000002")))),
+            answered(Fise.Wrong("")),
+            answered(Fise.PreviouslyProcessed(null, null)),
+            answered(Fise.SyntaxError("texto")),
+            outcome(CouponStatus.Waiting(sent)),
+            outcome(CouponStatus.NoResponse(sent)),
+            outcome(CouponStatus.NotSent(sent, "Sin señal")),
+            outcome(CouponStatus.AlreadyRedeemed(sent, processed))
+        ).forEach { assertFalse(it!!.title, it.canCloseItself) }
+    }
+
+    @Test
     fun `solo un vale canjeado lleva escrita la fecha`() {
         val date = Date(0)
         val processed = Fise.Processed(sent.dni, sent.code, 20.0)

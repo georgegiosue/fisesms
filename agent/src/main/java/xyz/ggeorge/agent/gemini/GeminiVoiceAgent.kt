@@ -27,6 +27,7 @@ import xyz.ggeorge.agent.VoiceProvider
 import xyz.ggeorge.agent.VoiceSession
 import xyz.ggeorge.agent.VoiceSessionConfig
 import xyz.ggeorge.agent.VoiceToolResult
+import xyz.ggeorge.agent.VoiceUplink
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -35,9 +36,6 @@ private const val MODEL = "gemini-live-1"
 
 private const val SERVICE = "https://generativelanguage.googleapis.com/ws/" +
         "google.ai.generativelanguage.v1beta.GenerativeService."
-
-/** Unos 0,7 s de audio en base64: a partir de ahí la red no da abasto. */
-private const val MAX_QUEUED_BYTES = 32_000L
 
 class GeminiVoiceAgent(private val credentials: VoiceCredentialProvider) : VoiceAgent {
 
@@ -53,7 +51,8 @@ class GeminiVoiceAgent(private val credentials: VoiceCredentialProvider) : Voice
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             // Sin esto, perder la señal no se nota hasta que vence TCP, minutos después.
-            .pingInterval(10, TimeUnit.SECONDS)
+            // Con menos de 20 s, en 3G se cortaba sola: la respuesta espera detrás del audio que baja.
+            .pingInterval(20, TimeUnit.SECONDS)
             .build()
     }
 
@@ -74,6 +73,8 @@ private class GeminiVoiceSession(
     private val config: VoiceSessionConfig
 ) : VoiceSession {
 
+    private val audioUplink = AudioUplink()
+    override val uplink get() = VoiceUplink(audioUplink.isSlow, audioUplink.lostMs)
     private val closeRequest = CompletableDeferred<Unit>()
 
     /** Solo existe mientras la sesión acepta mensajes: entre `setupComplete` y el cierre. */
@@ -86,9 +87,9 @@ private class GeminiVoiceSession(
             channel.close()
         }
 
-        fun finish(reason: VoiceCloseReason) {
+        fun finish(reason: VoiceCloseReason, code: Int? = null) {
             readySocket = null
-            trySend(VoiceEvent.Closed(reason))
+            trySend(VoiceEvent.Closed(reason, code))
             channel.close()
         }
 
@@ -115,12 +116,13 @@ private class GeminiVoiceSession(
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 // El texto del servidor no se registra: podría repetir parte de lo enviado.
                 logger.w("El servidor cerró la sesión de voz: %d", code)
-                finish(GeminiMessages.closeReason(code, reason))
+                finish(GeminiMessages.closeReason(code, reason), code)
             }
 
             // La excepción no se registra: puede llevar la URL, y la URL lleva la clave.
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = finish(
-                response?.let { GeminiMessages.closeReason(it.code) } ?: VoiceCloseReason.NO_NETWORK
+                response?.let { GeminiMessages.closeReason(it.code) } ?: VoiceCloseReason.NO_NETWORK,
+                response?.code
             )
         }
 
@@ -147,11 +149,12 @@ private class GeminiVoiceSession(
 
     override fun sendAudio(pcm: ByteArray) {
         val socket = readySocket ?: return
-        if (socket.queueSize() < MAX_QUEUED_BYTES) socket.send(GeminiMessages.audio(pcm))
+        val packet = audioUplink.next(pcm, socket.queueSize()) ?: return
+        socket.send(GeminiMessages.audio(packet.pcm, packet.sampleRate))
     }
 
-    override fun sendText(text: String) {
-        readySocket?.send(GeminiMessages.text(text))
+    override fun sendText(text: String, isUrgent: Boolean) {
+        readySocket?.send(if (isUrgent) GeminiMessages.urgentText(text) else GeminiMessages.text(text))
     }
 
     override fun respondToTool(call: VoiceEvent.ToolCall, result: VoiceToolResult) {

@@ -79,17 +79,30 @@ internal object GeminiMessages {
         }
     }
 
-    fun audio(pcm: ByteArray): String = buildJsonObject {
+    fun audio(pcm: ByteArray, sampleRate: Int = INPUT_SAMPLE_RATE): String = buildJsonObject {
         putJsonObject("realtimeInput") {
             putJsonObject("audio") {
                 put("data", Base64.encode(pcm))
-                put("mimeType", "audio/pcm;rate=$INPUT_SAMPLE_RATE")
+                put("mimeType", "audio/pcm;rate=$sampleRate")
             }
         }
     }.toString()
 
     fun text(text: String): String = buildJsonObject {
         putJsonObject("realtimeInput") { put("text", text) }
+    }.toString()
+
+    /** A diferencia de [text], corta lo que el modelo esté diciendo y lo atiende ya. */
+    fun urgentText(text: String): String = buildJsonObject {
+        putJsonObject("clientContent") {
+            putJsonArray("turns") {
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("parts") { addJsonObject { put("text", text) } }
+                }
+            }
+            put("turnComplete", true)
+        }
     }.toString()
 
     fun toolResponse(call: VoiceEvent.ToolCall, result: VoiceToolResult): String = buildJsonObject {
@@ -136,6 +149,7 @@ internal object GeminiMessages {
         content.obj("outputTranscription")?.text("text")?.let { add(VoiceEvent.AgentText(it)) }
         // Después del audio: lo que venga en el mismo mensaje también se descarta.
         if (content.flag("interrupted")) add(VoiceEvent.Interrupted)
+        if (content.flag("generationComplete")) add(VoiceEvent.GenerationComplete)
         if (content.flag("turnComplete")) add(VoiceEvent.TurnComplete)
     }
 

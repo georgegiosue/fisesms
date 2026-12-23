@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import xyz.ggeorge.agent.VoiceAudioFormat
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class AndroidVoiceAudio(private val context: Context) : VoiceAudio {
 
@@ -37,6 +38,9 @@ class AndroidVoiceAudio(private val context: Context) : VoiceAudio {
 
     private val _isPlaying = MutableStateFlow(false)
     override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val cuts = AtomicInteger()
+    override val playbackCuts: Int get() = cuts.get()
 
     @Volatile
     private var speaker: VoiceSpeaker? = null
@@ -60,7 +64,8 @@ class AndroidVoiceAudio(private val context: Context) : VoiceAudio {
             effects = enableEffects(mic.audioSessionId)
             // Con la misma sesión de audio, la cancelación de eco sabe qué suena por el altavoz.
             val output = VoiceSpeaker(
-                format.outputSampleRate, mic.audioSessionId, _voiceLevel, _isPlaying
+                format.outputSampleRate, mic.audioSessionId, _voiceLevel, _isPlaying,
+                onCut = { cuts.incrementAndGet() }
             ).also { speaker = it }
 
             coroutineScope {
@@ -143,7 +148,7 @@ class AndroidVoiceAudio(private val context: Context) : VoiceAudio {
     }
 
     private fun CoroutineScope.readBlocks(record: AudioRecord, size: Int, onCapture: (ByteArray) -> Unit) {
-        val meter = LevelMeter()
+        val meter = SpeechMeter()
         while (isActive) {
             val block = ByteArray(size)
             val read = record.read(block, 0, size)

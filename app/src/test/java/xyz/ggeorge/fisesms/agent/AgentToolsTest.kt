@@ -1,6 +1,9 @@
 package xyz.ggeorge.fisesms.agent
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,12 +27,14 @@ import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_HISTORY
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_PENDING
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_SETTINGS
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.RESEND_COUPON
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SEARCH_HISTORY
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SEND_COUPON
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SET_CODE
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SET_DNI
 import xyz.ggeorge.agent.VoiceCredential
 import xyz.ggeorge.agent.VoiceToolResult
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AgentToolsTest {
 
     private val dao = FakeFiseDao()
@@ -54,7 +59,7 @@ class AgentToolsTest {
 
     @Test
     fun `la herramienta que envia no recibe numeros`() {
-        assertEquals(13, tools.tools.map { it.name }.distinct().size)
+        assertEquals(14, tools.tools.map { it.name }.distinct().size)
         listOf(SEND_COUPON, RESEND_COUPON).forEach { name ->
             assertTrue(tools.tools.single { it.name == name }.parameters.isEmpty())
         }
@@ -140,17 +145,44 @@ class AgentToolsTest {
     }
 
     @Test
+    fun `si FISE responde enseguida, el resultado va en la misma respuesta`() = runTest {
+        setDni(DNI)
+        setCode(CODE)
+        val sending = async { call(SEND_COUPON) }
+        runCurrent()
+        assertFalse(sending.isCompleted)
+        // Mientras tanto las demás herramientas funcionan, y repetir el envío no espera ni envía.
+        assertTrue(call(READ_PENDING).isSuccess)
+        assertNull(call(SEND_COUPON).data["resultado"])
+        assertTrue(tools.onCouponResolved(keepNumbers = false, "Ingresaron S/ 20.00"))
+        assertEquals("Ingresaron S/ 20.00", sending.await().data["resultado"])
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `si se cancela la espera, el resultado se cuenta aparte`() = runTest {
+        setDni(DNI)
+        setCode(CODE)
+        val sending = async { call(SEND_COUPON) }
+        runCurrent()
+        sending.cancel()
+        runCurrent()
+        assertFalse(tools.onCouponResolved(keepNumbers = false, "listo"))
+    }
+
+    @Test
     fun `con el resultado queda listo para otro vale, o para corregir el mismo`() = runTest {
         setDni(DNI)
         setCode(CODE)
         call(SEND_COUPON)
-        tools.onCouponResolved(keepNumbers = true)
+        // La herramienta ya respondió: el resultado hay que contarlo aparte.
+        assertFalse(tools.onCouponResolved(keepNumbers = true, "errado"))
         assertEquals(AgentState(DNI, CODE), state)
 
         setDni("27152816")
         call(SEND_COUPON)
         assertEquals(2, sent.size)
-        tools.onCouponResolved(keepNumbers = false)
+        tools.onCouponResolved(keepNumbers = false, "listo")
         assertEquals(AgentState(), state)
         // También en el formulario: con el código viejo se podrían mezclar dos vales.
         assertEquals(AgentRequest.FillForm("", ""), requests.last())
@@ -254,6 +286,26 @@ class AgentToolsTest {
         assertTrue(data.getValue("ultimos").contains("05-05-25-517146-2"))
         assertFalse(data.values.any { DNI in it })
         assertEquals("no consta en este teléfono", call(FIND_COUPON, NUMBER to "0505255171469").data["ya_canjeado"])
+    }
+
+    @Test
+    fun `busca en el historial a la vista del usuario, sin dar los DNI`() = runTest {
+        dao.upsert(FiseEntity(CODE, DNI, 20.0, processedTimestamp = (NOW / 1000).toString()))
+        dao.upsert(FiseEntity("0505255171463", "10000002", 16.0, processedTimestamp = (NOW / 1000 - 86_400).toString()))
+        suspend fun search(text: String) = call(SEARCH_HISTORY, AgentTools.SEARCH to text)
+
+        val found = search(" $DNI hoy ")
+        assertEquals(listOf<AgentRequest>(AgentRequest.SearchHistory("$DNI hoy")), requests)
+        assertEquals("1", found.data["encontrados"])
+        assertEquals("S/ 20.00", found.data["suman"])
+        assertTrue(found.data.getValue("mas_recientes").contains("05-05-25-517146-2"))
+        assertFalse(found.data.values.any { DNI in it })
+        assertEquals("ninguno", search("99999999").data["mas_recientes"])
+
+        // Si no se entendió, no puede decir que no hay vales.
+        requests.clear()
+        listOf("", "semana pasada", "12", "45/12").forEach { assertFalse(it, search(it).isSuccess) }
+        assertTrue(requests.isEmpty())
     }
 
     @Test

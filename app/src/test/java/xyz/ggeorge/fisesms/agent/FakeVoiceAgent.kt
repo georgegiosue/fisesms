@@ -36,7 +36,7 @@ class FakeVoiceSession(val config: VoiceSessionConfig) : VoiceSession {
 
     fun emit(vararg events: VoiceEvent) = events.forEach { channel.trySend(it) }
     override fun sendAudio(pcm: ByteArray) { audio += pcm }
-    override fun sendText(text: String) { texts += text }
+    override fun sendText(text: String, isUrgent: Boolean) { texts += text }
     override fun respondToTool(call: VoiceEvent.ToolCall, result: VoiceToolResult) { responses[call.id] = result }
     override fun close() { isClosed = true }
 }

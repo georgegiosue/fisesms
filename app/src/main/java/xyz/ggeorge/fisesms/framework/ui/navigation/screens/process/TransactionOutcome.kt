@@ -43,7 +43,14 @@ data class TransactionOutcome(
     val phase: VoucherPhase = VoucherPhase.DONE,
     /** Agente que canjeó el vale, si falta saber si es el propio usuario. */
     val unknownAgent: FiseAgent? = null
-)
+) {
+    /**
+     * Se entiende de un vistazo y no pide nada: el dinero ingresó. En cualquier otro caso hay algo que
+     * leer o corregir, y la pantalla no debe irse sola.
+     */
+    val canCloseItself: Boolean
+        get() = kind == OutcomeKind.SUCCESS && facts.isEmpty() && unknownAgent == null
+}
 
 /** El resultado en una frase corrida, para que el agente lo cuente igual que la pantalla. */
 fun TransactionOutcome.asText(): String = (
