@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AirlineStops
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Tag
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import xyz.ggeorge.core.domain.FiseAgent
+import xyz.ggeorge.fisesms.data.settings.AgentKeySource
+import xyz.ggeorge.fisesms.data.settings.AgentProviderOption
 import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.lib.activeSims
 import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGate
@@ -74,15 +78,23 @@ import xyz.ggeorge.fisesms.framework.ui.lib.showPermissionDenied
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.ScreenTitle
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 
-private enum class SettingsDialog { AGENT, ALIAS, SERVICE_NUMBER, SIM }
+private enum class SettingsDialog { AGENT, ALIAS, SERVICE_NUMBER, SIM, AGENT_PROVIDER }
 
 @Composable
 fun SettingsRoute(viewModel: SettingsViewModel, snackbarHostState: SnackbarHostState) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val agentProviders by viewModel.agentProviders.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     SettingsScreen(
         settings = settings,
+        agentProviders = agentProviders,
         snackbarHostState = snackbarHostState,
+        onAgentProviderChange = { id, key ->
+            viewModel.setAgentProvider(id, key) {
+                scope.launch { snackbarHostState.showSnackbar("Este teléfono no pudo guardar la clave.") }
+            }
+        },
         onAgentChange = viewModel::setAgentDocument,
         onAliasChange = viewModel::setAlias,
         onServiceNumberChange = viewModel::setServiceNumber,
@@ -95,7 +107,9 @@ fun SettingsRoute(viewModel: SettingsViewModel, snackbarHostState: SnackbarHostS
 @Composable
 private fun SettingsScreen(
     settings: AppSettings,
+    agentProviders: List<AgentProviderOption>,
     snackbarHostState: SnackbarHostState,
+    onAgentProviderChange: (id: String, key: String?) -> Unit,
     onAgentChange: (String) -> Unit,
     onAliasChange: (String) -> Unit,
     onServiceNumberChange: (String) -> Unit,
@@ -169,6 +183,12 @@ private fun SettingsScreen(
         Spacer(modifier = Modifier.height(32.dp))
 
         AdvancedSection {
+            ValueRow(
+                icon = Icons.Filled.GraphicEq,
+                title = "Agente de voz",
+                value = agentProviders.find { it.isSelected && it.key != AgentKeySource.NONE }
+                    ?.provider?.name ?: "Sin clave"
+            ) { openDialog = SettingsDialog.AGENT_PROVIDER }
             SwitchRow(
                 icon = Icons.Filled.PhotoCamera,
                 title = "Escanear vale con la cámara",
@@ -228,8 +248,90 @@ private fun SettingsScreen(
             onDismiss = closeDialog
         )
 
+        SettingsDialog.AGENT_PROVIDER -> AgentProviderDialog(
+            options = agentProviders,
+            onSave = onAgentProviderChange,
+            onDismiss = closeDialog
+        )
+
         null -> {}
     }
+}
+
+/**
+ * Solo aparecen los proveedores que la app sabe usar. La clave guardada no se muestra: se cambia o se
+ * quita. Lo escrito no se conserva al girar la pantalla, porque Android lo guardaría sin cifrar.
+ */
+@Composable
+private fun AgentProviderDialog(
+    options: List<AgentProviderOption>,
+    onSave: (id: String, key: String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedId by remember { mutableStateOf(options.find { it.isSelected }?.provider?.id) }
+    var key by remember(selectedId) { mutableStateOf("") }
+    val selected = options.find { it.provider.id == selectedId } ?: return
+    val hasSavedKey = selected.key == AgentKeySource.SAVED
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Agente de voz") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Column(modifier = Modifier.selectableGroup()) {
+                    options.forEach { option ->
+                        val isSelected = option == selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = { selectedId = option.provider.id }
+                                )
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RadioButton(selected = isSelected, onClick = null)
+                            Text(option.provider.name, fontSize = 17.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { input -> key = input.filterNot { it.isWhitespace() } },
+                    label = { Text(if (hasSavedKey) "Cambiar la clave" else "Clave") },
+                    supportingText = { Text(selected.provider.credentialUrl) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = key.isNotEmpty() || !selected.isSelected,
+                onClick = {
+                    onSave(selected.provider.id, key.ifEmpty { null })
+                    onDismiss()
+                }
+            ) { Text("Guardar") }
+        },
+        dismissButton = {
+            if (hasSavedKey) TextButton(
+                onClick = {
+                    onSave(selected.provider.id, "")
+                    onDismiss()
+                }
+            ) { Text("Quitar clave") }
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
 }
 
 private fun SubscriptionInfo.label() = "SIM ${simSlotIndex + 1} — $carrierName"
@@ -279,7 +381,7 @@ private fun AdvancedSection(content: @Composable () -> Unit) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            AnimatedVisibility(visible = expanded) { content() }
+            AnimatedVisibility(visible = expanded) { Column { content() } }
         }
     }
 }

@@ -16,6 +16,7 @@ import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.lib.friendlyDate
 import xyz.ggeorge.fisesms.framework.ui.lib.isSameDay
 import xyz.ggeorge.agent.VoiceTool
+import xyz.ggeorge.agent.VoiceToolbox
 import xyz.ggeorge.agent.VoiceToolParameter
 import xyz.ggeorge.agent.VoiceToolResult
 
@@ -38,14 +39,14 @@ class AgentTools(
     private val request: (AgentRequest) -> Unit,
     initial: AgentState = AgentState(),
     private val now: () -> Long = System::currentTimeMillis
-) {
+) : VoiceToolbox {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<AgentState> = _state.asStateFlow()
 
     /** Las llamadas van de una en una: así un número no cambia mientras se comprueba el vale. */
     private val mutex = Mutex()
 
-    val tools: List<VoiceTool> = listOf(
+    override val tools: List<VoiceTool> = listOf(
         VoiceTool(
             SET_DNI, "Guarda el DNI del beneficiario. Úsala también para corregirlo.",
             listOf(numberParameter("DNI", Fise.ToSend.DNI_LENGTH))
@@ -60,13 +61,23 @@ class AgentTools(
                     "confirmación si los números están claros. La app avisará del resultado."
         ),
         VoiceTool(
+            RESEND_COUPON,
+            "Envía otra vez el vale guardado aunque FISE no haya respondido al envío anterior. Úsala " +
+                    "solo si $SEND_COUPON avisó de eso y el usuario, ya advertido, insiste."
+        ),
+        VoiceTool(
+            READ_PENDING,
+            "Dice qué vales se enviaron y siguen sin respuesta de FISE, y hace cuánto."
+        ),
+        VoiceTool(
             CHECK_BALANCE,
             "Consulta a FISE el saldo actual. Cuesta un SMS. La app avisará cuando llegue."
         ),
         VoiceTool(READ_BALANCE, "Lee el último saldo que la app conoce y su fecha, sin gastar un SMS."),
         VoiceTool(
             READ_HISTORY,
-            "Abre el historial y lee los vales canjeados desde este teléfono: total de hoy y los últimos."
+            "Abre el historial y lee los vales canjeados desde este teléfono: cuántos y cuánto dinero hoy, " +
+                    "ayer, en los últimos 7 días y en total, y los últimos vales."
         ),
         VoiceTool(
             FIND_COUPON, "Dice si un vale ya se canjeó desde este teléfono, y cuándo.",
@@ -93,7 +104,7 @@ class AgentTools(
     )
 
     /** Repetir una llamada deja todo como estaba: una interrupción puede cancelarla o duplicarla. */
-    suspend fun execute(name: String, args: Map<String, String>): VoiceToolResult = mutex.withLock {
+    override suspend fun execute(name: String, args: Map<String, String>): VoiceToolResult = mutex.withLock {
         when (name) {
             SET_DNI -> setNumber(
                 args, "El DNI", Fise.ToSend.DNI_LENGTH, ::readDni, AgentState::dni
@@ -103,7 +114,9 @@ class AgentTools(
                 args, "El vale", Fise.ToSend.CODE_LENGTH, Fise.ToSend::formatCode, AgentState::code
             ) { copy(code = it) }
 
-            SEND_COUPON -> sendCoupon()
+            SEND_COUPON -> sendCoupon(isInsisting = false)
+            RESEND_COUPON -> sendCoupon(isInsisting = true)
+            READ_PENDING -> readPending()
             CHECK_BALANCE -> checkBalance()
             READ_BALANCE -> readLastBalance()
             READ_HISTORY -> readHistory()
@@ -173,9 +186,10 @@ class AgentTools(
         if (number.isEmpty()) emptyArray()
         else arrayOf("guardado" to number, "como_leerlo" to read(number))
 
-    private suspend fun sendCoupon(): VoiceToolResult {
+    private suspend fun sendCoupon(isInsisting: Boolean): VoiceToolResult {
         if (_state.value.isAwaitingReply) return awaitingReply()
         obstacle()?.let { return it }
+        if (!isInsisting) unanswered()?.let { return it }
         _state.update { it.copy(isAwaitingReply = true) }
         request(AgentRequest.SendCoupon(_state.value.coupon))
         return awaitingReply()
@@ -195,6 +209,38 @@ class AgentTools(
             "Este vale ya se canjeó desde este teléfono. No hace falta enviarlo otra vez.",
             "ya_canjeado" to "sí", *redeemed.facts()
         )
+    }
+
+    /** El mismo vale ya salió y FISE no contestó: repetirlo cuesta otro SMS y puede confundir. */
+    private suspend fun unanswered(): VoiceToolResult? {
+        val coupon = _state.value.coupon
+        val sent = repository.awaitingCoupons.first().lastOrNull { it.coupon == coupon } ?: return null
+        return failure(
+            "Este mismo vale ya se envió ${ago(sent.sentAt)} y FISE todavía no responde. Conviene " +
+                    "esperar. Si el usuario insiste, usa $RESEND_COUPON.",
+            "sin_respuesta" to "sí"
+        )
+    }
+
+    private suspend fun readPending(): VoiceToolResult {
+        val pending = repository.awaitingCoupons.first()
+        val doubt = repository.lastCouponReply.first()?.doubt.orEmpty()
+        return success(
+            "sin_respuesta" to pending.joinToString("; ") {
+                "vale ${Fise.ToSend.formatCode(it.coupon.code)}, DNI ${readDni(it.coupon.dni)}, enviado ${ago(it.sentAt)}"
+            }.ifEmpty { "ninguno" },
+            *listOfNotNull(
+                ("aviso" to "FISE rechazó uno de estos vales sin decir cuál. Se sabrá cuando responda " +
+                        "por el otro.").takeIf { doubt.isNotEmpty() }
+            ).toTypedArray()
+        )
+    }
+
+    private fun ago(time: Long): String = when (val minutes = (now() - time) / 60_000) {
+        0L -> "hace menos de un minuto"
+        1L -> "hace un minuto"
+        in 2L..59L -> "hace $minutes minutos"
+        else -> "hace más de una hora"
     }
 
     private fun AgentState.missing(): String? = listOfNotNull(
@@ -224,12 +270,20 @@ class AgentTools(
 
     private suspend fun readHistory(): VoiceToolResult {
         val coupons = repository.processedCoupons.first()
-        val today = coupons.filter { coupon -> coupon.processedAt?.let { isSameDay(it.time, now()) } == true }
+        fun since(matches: (Long) -> Boolean) = coupons.filter { it.processedAt?.time?.let(matches) == true }
+        val today = since { isSameDay(it, now()) }
+        val yesterday = since { isSameDay(it, now() - DAY_MS) }
+        val week = since { it > now() - 7 * DAY_MS }
+        fun List<Fise.Processed>.total() = formatSoles(sumOf { it.amount ?: 0.0 })
         show(AppScreen.HISTORY)
         // Sin DNI: el modelo no lo necesita para resumir.
         return success(
             "canjeados_hoy" to today.size.toString(),
-            "total_hoy" to formatSoles(today.sumOf { it.amount ?: 0.0 }),
+            "total_hoy" to today.total(),
+            "canjeados_ayer" to yesterday.size.toString(),
+            "total_ayer" to yesterday.total(),
+            "canjeados_7_dias" to week.size.toString(),
+            "total_7_dias" to week.total(),
             "canjeados_en_total" to coupons.size.toString(),
             "ultimos" to coupons.take(RECENT_COUPONS).joinToString("; ") { coupon ->
                 (listOf(Fise.ToSend.formatCode(coupon.code)) + coupon.facts().map { it.second }).joinToString(", ")
@@ -318,6 +372,8 @@ class AgentTools(
         const val SET_DNI = "fijar_dni"
         const val SET_CODE = "fijar_vale"
         const val SEND_COUPON = "enviar_vale"
+        const val RESEND_COUPON = "reenviar_vale"
+        const val READ_PENDING = "leer_pendientes"
         const val CHECK_BALANCE = "consultar_saldo"
         const val READ_BALANCE = "leer_ultimo_saldo"
         const val READ_HISTORY = "leer_historial"
@@ -336,6 +392,7 @@ class AgentTools(
         private const val MAX_ALIAS = 10
         private const val MAX_PHONE = 15
         private const val RECENT_COUPONS = 5
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
 
         /** Espacios y cualquier tipo de guion. */
         private val SEPARATORS = Regex("[\\s\\p{Z}\\p{Pd}]")

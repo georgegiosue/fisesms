@@ -24,7 +24,7 @@ Dependencias: `:app` → `:components` → `:core`, `:app` → `:core` y `:app` 
 - `:core`: dominio sin Android (`Fise`, `SMS`, estados, `FiseRegex`). Nada de `android.*` ni Timber aquí.
 - `:components`: composables reutilizables, cámara (`camera/`) y tema (paquete `xyz.ggeorge.theme`). No conoce Room, DataStore ni los ViewModels: recibe estado y callbacks.
 - `:app`: `data/` (Room, Retrofit, ajustes), `interactors/` (enviar y recibir SMS), `framework/` (UI, ViewModels, notificaciones), `agent/` (lo que el agente de voz sabe hacer en esta app: herramientas, instrucciones y estado).
-- `:agent`: motor de conversación por voz (paquete `xyz.ggeorge.agent`): contrato (`VoiceAgent`, `VoiceSession`, `VoiceEvent`, `VoiceTool`), `audio/` (micrófono y altavoz) y `gemini/`, lo único que conoce al proveedor. No sabe nada de FISE ni lee la clave: `FiseSMSApp` se la pasa.
+- `:agent`: motor de conversación por voz (paquete `xyz.ggeorge.agent`): contrato (`VoiceAgent`, `VoiceSession`, `VoiceEvent`, `VoiceToolbox`), `VoiceConversation` (une proveedor, audio y herramientas), `audio/` (micrófono y altavoz) y `gemini/`, lo único que conoce al proveedor. No sabe nada de FISE ni guarda la clave: `FiseSMSApp` se la pasa.
 - `buildSrc`: versionado y lectura de secretos para Gradle.
 
 No hay framework de inyección: `FiseSMSApp` crea las dependencias y `MainActivity` las pasa a los ViewModels con factories.
@@ -83,18 +83,22 @@ El motor está en `:agent` y lo propio de FISE en `agent/` de `:app`. Maneja la 
 
 - `AgentTools` es todo lo que puede hacer. No ejecuta nada en la app: emite un `AgentRequest` y `AgentOverlay` lo cumple con las mismas funciones que los botones (`sendCoupon()`, `checkBalance()`…). No dupliques el envío. Solo comprueba hechos: números completos, vale no canjeado ya aquí y un solo envío a la vez.
 - **Los números los manda el formulario**, no el modelo. `enviar_vale` no recibe números. Valida el largo antes de `onDniChange`/`onCodeChange`, que recortan lo que sobra: 9 dígitos pasarían por un DNI.
-- El resultado se le cuenta al modelo con `VoiceSession.sendText`, con los textos de `transactionOutcome`. Nunca le pases el texto crudo de un SMS: es de fuera, y él puede actuar.
+- `enviar_vale` se niega si ese mismo vale sigue en `awaiting_reply`; `reenviar_vale` es para cuando el usuario, ya advertido, insiste.
+- `VoiceConversation` (`:agent`) lleva la conversación: reintenta sola los cortes breves (`VoiceLimits`), y toda llamada a una herramienta recibe respuesta aunque falle o se cuelgue, porque el modelo se queda mudo hasta tenerla. Tras un corte, el modelo recibe las últimas frases (`Recap`, solo en memoria), pero los números salen siempre del formulario.
+- El resultado se le cuenta al modelo con `VoiceConversation.tell`, con los textos de `transactionOutcome`. Nunca le pases el texto crudo de un SMS: es de fuera, y él puede actuar.
 - `AgentViewModel` no conoce a los demás ViewModels; los une `AgentOverlay`. Hasta `onStarted`, el estado que llega es el del vale anterior y no se cuenta.
 - Interfaz: solo la esfera, que flota sin mover la app, y los subtítulos. No añadas etiquetas ni botones: el estado se ve en el movimiento y se dice en palabras al lector de pantalla. Se termina tocándola o con "Parar", en la barra.
 - La sesión se cierra a los 3 minutos, al salir de la app o con una llamada. No hay servicio en segundo plano.
 - Ni DNI, ni vale, ni transcripciones, ni audio, ni la URL de conexión (lleva la clave) van a logs o a disco.
-- Clave: `GEMINI_API_KEY` por variable de entorno o `local.properties`, solo en `debug`; en `release` va siempre vacía. Sin clave no aparece la pestaña "Agente" y todo compila igual. El nivel gratuito puede usar lo que se dice para mejorar sus productos: prueba con datos ficticios.
+- Proveedor y clave se eligen en Ajustes > Configuración avanzada > Agente de voz. `AgentProviderRepository` (DataStore `agent`, aparte de `settings`) guarda una clave por proveedor, cifrada con el almacén de Android (`KeystoreCipher`). La clave no vuelve a la pantalla ni la lee el agente. Sin clave no aparece la pestaña "Agente".
+- La pantalla solo ofrece los proveedores que existen, y su nombre y dónde se saca la clave salen de `VoiceProvider`: no los escribas en la interfaz.
+- Para desarrollar, `GEMINI_API_KEY` por variable de entorno o `local.properties` sirve de clave de prueba solo en `debug`; en `release` va siempre vacía. El nivel gratuito puede usar lo que se dice para mejorar sus productos: prueba con datos ficticios.
 
-### Cómo cambiar de proveedor de voz
+### Cómo añadir un proveedor de voz
 
-1. Crea en `:agent` el paquete `<proveedor>/` con una clase que implemente `VoiceAgent`: su `audioFormat` y una `VoiceSession` que traduzca sus mensajes a `VoiceEvent` y los `VoiceTool` a su esquema. Las herramientas deben bloquear la respuesta hasta `respondToTool`.
+1. Crea en `:agent` el paquete `<proveedor>/` con una clase que implemente `VoiceAgent`: su `VoiceProvider`, su `audioFormat` y una `VoiceSession` que traduzca sus mensajes a `VoiceEvent` y los `VoiceTool` a su esquema. Las herramientas deben bloquear la respuesta hasta `respondToTool`.
 2. Separa la conversión de mensajes en una clase pura y pruébala con ejemplos, como `GeminiMessages`.
-3. Cambia la línea de `FiseSMSApp.voiceAgent` y el campo de `BuildConfig`. Para usar tokens temporales basta otro `VoiceCredentialProvider`.
+3. Añádelo en `FiseSMSApp`, en `agentProviderRepository` y en `voiceAgents`. Aparecerá solo en Ajustes. Para usar tokens temporales basta otro `VoiceCredentialProvider`.
 
 Nada más debería cambiar: ni pantalla, ni audio, ni herramientas, ni instrucciones.
 

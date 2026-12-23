@@ -9,11 +9,13 @@ import xyz.ggeorge.agent.audio.VoiceAudio
 import xyz.ggeorge.agent.VoiceAgent
 import xyz.ggeorge.agent.VoiceAudioFormat
 import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceProvider
 import xyz.ggeorge.agent.VoiceSession
 import xyz.ggeorge.agent.VoiceSessionConfig
 import xyz.ggeorge.agent.VoiceToolResult
 
 class FakeVoiceAgent : VoiceAgent {
+    override val provider = VoiceProvider("prueba", "Prueba", "")
     override val audioFormat = VoiceAudioFormat(inputSampleRate = 8_000, outputSampleRate = 22_050)
     val sessions = mutableListOf<FakeVoiceSession>()
     val session get() = sessions.last()
@@ -26,6 +28,9 @@ class FakeVoiceSession(val config: VoiceSessionConfig) : VoiceSession {
     override val events: Flow<VoiceEvent> = channel.receiveAsFlow()
     val audio = mutableListOf<ByteArray>()
     val texts = mutableListOf<String>()
+
+    /** Sin el saludo, que se envía siempre al conectar. */
+    val notices get() = texts.drop(1)
     val responses = mutableMapOf<String, VoiceToolResult>()
     var isClosed = false
 

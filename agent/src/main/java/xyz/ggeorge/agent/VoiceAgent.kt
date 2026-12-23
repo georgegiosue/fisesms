@@ -8,11 +8,21 @@ import kotlinx.coroutines.flow.Flow
  */
 interface VoiceAgent {
 
+    val provider: VoiceProvider
+
     val audioFormat: VoiceAudioFormat
 
     /** Prepara una conversación. No conecta hasta que se recogen los [VoiceSession.events]. */
     fun openSession(config: VoiceSessionConfig): VoiceSession
 }
+
+/**
+ * Quién presta el servicio. Lo cuenta cada proveedor para que la pantalla no suponga nada de ninguno.
+ *
+ * @param id para guardar la elección del usuario: no debe cambiar.
+ * @param credentialUrl dónde se consigue la clave.
+ */
+data class VoiceProvider(val id: String, val name: String, val credentialUrl: String)
 
 interface VoiceSession {
 

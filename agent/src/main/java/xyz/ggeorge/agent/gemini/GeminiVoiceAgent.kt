@@ -23,6 +23,7 @@ import xyz.ggeorge.agent.VoiceCloseReason
 import xyz.ggeorge.agent.VoiceCredential
 import xyz.ggeorge.agent.VoiceCredentialProvider
 import xyz.ggeorge.agent.VoiceEvent
+import xyz.ggeorge.agent.VoiceProvider
 import xyz.ggeorge.agent.VoiceSession
 import xyz.ggeorge.agent.VoiceSessionConfig
 import xyz.ggeorge.agent.VoiceToolResult
@@ -40,6 +41,14 @@ private const val MAX_QUEUED_BYTES = 32_000L
 
 class GeminiVoiceAgent(private val credentials: VoiceCredentialProvider) : VoiceAgent {
 
+    companion object {
+        val PROVIDER = VoiceProvider(
+            id = "gemini",
+            name = "Gemini",
+            credentialUrl = "aistudio.google.com/apikey"
+        )
+    }
+
     private val client by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -47,6 +56,8 @@ class GeminiVoiceAgent(private val credentials: VoiceCredentialProvider) : Voice
             .pingInterval(10, TimeUnit.SECONDS)
             .build()
     }
+
+    override val provider = PROVIDER
 
     override val audioFormat = VoiceAudioFormat(
         inputSampleRate = GeminiMessages.INPUT_SAMPLE_RATE,
@@ -82,7 +93,11 @@ private class GeminiVoiceSession(
         }
 
         val listener = object : WebSocketListener() {
+            @Volatile
+            var hasOpened = false
+
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                hasOpened = true
                 webSocket.send(GeminiMessages.setup(MODEL, config))
             }
 
@@ -125,7 +140,8 @@ private class GeminiVoiceSession(
         awaitClose {
             closer.cancel()
             readySocket = null
-            socket?.close(NORMAL_CLOSURE, null)
+            // Cerrar bien uno que aún no conectó lo dejaría intentándolo hasta que venza el plazo.
+            if (listener.hasOpened) socket?.close(NORMAL_CLOSURE, null) else socket?.cancel()
         }
     }.buffer(Channel.UNLIMITED) // Perder un evento dejaría una herramienta sin respuesta.
 

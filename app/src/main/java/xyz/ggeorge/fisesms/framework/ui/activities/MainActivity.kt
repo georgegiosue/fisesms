@@ -132,7 +132,10 @@ class MainActivity : ComponentActivity() {
 
     private val settingsViewModel by viewModels<SettingsViewModel> {
         viewModelFactory {
-            initializer { SettingsViewModel((application as FiseSMSApp).settingsRepository) }
+            initializer {
+                val app = application as FiseSMSApp
+                SettingsViewModel(app.settingsRepository, app.agentProviderRepository)
+            }
         }
     }
 
@@ -210,6 +213,7 @@ fun ActivityContent(
     val outcome = remember(processUiState.coupon, me) { transactionOutcome(processUiState.coupon, me) }
     val agentStatus = agentViewModel.uiState.collectAsStateWithLifecycle().value.status
     val showAgent = agentStatus != AgentStatus.Off
+    val hasAgent by agentViewModel.isAvailable.collectAsStateWithLifecycle()
     var agentHome by remember { mutableStateOf(Offset.Zero) }
     val showResult = processUiState.isResultOpen && outcome != null
 
@@ -259,7 +263,7 @@ fun ActivityContent(
                     )
                 }
                 // No es una pestaña: se abre desde cualquiera y maneja toda la app.
-                if (agentViewModel.isAvailable) NavigationBarItem(
+                if (hasAgent) NavigationBarItem(
                     selected = false,
                     onClick = {
                         if (showAgent) agentViewModel.end()

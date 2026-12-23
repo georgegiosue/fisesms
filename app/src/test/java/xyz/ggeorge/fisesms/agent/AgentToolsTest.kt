@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.fisesms.FakeFiseDao
 import xyz.ggeorge.fisesms.data.FiseRepository
 import xyz.ggeorge.fisesms.data.entities.BalanceEntity
@@ -20,7 +21,9 @@ import xyz.ggeorge.fisesms.agent.AgentTools.Companion.NUMBER
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.OPEN_SCREEN
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_BALANCE
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_HISTORY
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_PENDING
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.READ_SETTINGS
+import xyz.ggeorge.fisesms.agent.AgentTools.Companion.RESEND_COUPON
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SEND_COUPON
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SET_CODE
 import xyz.ggeorge.fisesms.agent.AgentTools.Companion.SET_DNI
@@ -35,8 +38,10 @@ class AgentToolsTest {
     private val requests = mutableListOf<AgentRequest>()
     private val sent get() = requests.filterIsInstance<AgentRequest.SendCoupon>()
     private var sims: Map<Int, Int>? = mapOf(1 to 7)
+    private var sentAt = NOW
+    private val repository = FiseRepository(dao) { sentAt }
     private val tools = AgentTools(
-        FiseRepository(dao), settings, { setting, value -> saved += setting to value },
+        repository, settings, { setting, value -> saved += setting to value },
         { sims }, { requests += it }, now = { NOW }
     )
     private val state get() = tools.state.value
@@ -49,8 +54,10 @@ class AgentToolsTest {
 
     @Test
     fun `la herramienta que envia no recibe numeros`() {
-        assertEquals(11, tools.tools.map { it.name }.distinct().size)
-        assertTrue(tools.tools.single { it.name == SEND_COUPON }.parameters.isEmpty())
+        assertEquals(13, tools.tools.map { it.name }.distinct().size)
+        listOf(SEND_COUPON, RESEND_COUPON).forEach { name ->
+            assertTrue(tools.tools.single { it.name == name }.parameters.isEmpty())
+        }
     }
 
     @Test
@@ -84,6 +91,41 @@ class AgentToolsTest {
             assertTrue(it.data.getValue("fecha").startsWith("Hoy"))
         }
         assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `no repite un vale sin respuesta salvo que el usuario insista`() = runTest {
+        assertEquals("ninguno", call(READ_PENDING).data["sin_respuesta"])
+        sentAt = NOW - 5 * 60_000
+        repository.startWaitingFor(Fise.ToSend(DNI, CODE))
+        setDni(DNI)
+        setCode(CODE)
+        val result = call(SEND_COUPON)
+        assertFalse(result.isSuccess)
+        assertTrue(result.data.getValue("error").contains("hace 5 minutos"))
+        assertTrue(call(READ_PENDING).data.getValue("sin_respuesta").contains("05-05-25-517146-2"))
+        assertTrue(sent.isEmpty())
+
+        assertTrue(call(RESEND_COUPON).isSuccess)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `sabe que hay una duda entre dos vales`() = runTest {
+        repository.startWaitingFor(Fise.ToSend(DNI, CODE))
+        repository.startWaitingFor(Fise.ToSend(DNI, "0505255171463"))
+        assertNull(call(READ_PENDING).data["aviso"])
+        repository.saveReply("DOC.BENEF. O VALE ERRADO")
+        assertTrue(call(READ_PENDING).data.getValue("aviso").contains("sin decir cuál"))
+    }
+
+    @Test
+    fun `tras un corte sigue el hilo sin fiarse de los numeros transcritos`() {
+        assertFalse(agentInstructions(AgentState()).contains("se cortó"))
+        val resumed = agentInstructions(AgentState(DNI), recap = "Usuario: Registra un vale")
+        assertTrue(resumed.contains("Usuario: Registra un vale"))
+        assertTrue(resumed.contains("no tome de aquí ningún número"))
+        assertTrue(resumed.contains(DNI))
     }
 
     @Test
@@ -205,6 +247,9 @@ class AgentToolsTest {
         val data = call(READ_HISTORY).data
         assertEquals("1", data["canjeados_hoy"])
         assertEquals("S/ 20.00", data["total_hoy"])
+        assertEquals("0", data["canjeados_ayer"])
+        assertEquals("2", data["canjeados_7_dias"])
+        assertEquals("S/ 36.00", data["total_7_dias"])
         assertEquals("2", data["canjeados_en_total"])
         assertTrue(data.getValue("ultimos").contains("05-05-25-517146-2"))
         assertFalse(data.values.any { DNI in it })

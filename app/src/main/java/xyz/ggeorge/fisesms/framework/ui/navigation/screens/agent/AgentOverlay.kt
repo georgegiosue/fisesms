@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import xyz.ggeorge.agent.VoiceStopReason
 import xyz.ggeorge.components.OrbState
 import xyz.ggeorge.components.SignalOrb
 import xyz.ggeorge.components.SpeechBubble
@@ -70,7 +71,6 @@ import xyz.ggeorge.fisesms.framework.ui.lib.NOTIFICATION_PERMISSIONS
 import xyz.ggeorge.fisesms.framework.ui.lib.SMS_PERMISSIONS
 import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGate
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
-import xyz.ggeorge.fisesms.framework.ui.state.AgentProblem
 import xyz.ggeorge.fisesms.framework.ui.state.AgentStatus
 import xyz.ggeorge.fisesms.framework.ui.state.AgentUiState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.AgentViewModel
@@ -183,7 +183,13 @@ fun AnimatedVisibilityScope.AgentOverlay(
         state = shown,
         level = vm::level,
         onEnd = vm::end,
-        onReconnect = vm::reconnect,
+        onReconnect = {
+            // Volver a conectar con la misma clave fallaría igual.
+            if (vm.uiState.value.status == AgentStatus.Stopped(VoiceStopReason.BAD_CREDENTIAL)) {
+                vm.end()
+                openScreen(AppScreen.SETTINGS)
+            } else vm.reconnect()
+        },
         home = home
     )
 }
@@ -200,7 +206,7 @@ private fun AnimatedVisibilityScope.FloatingAgent(
     onReconnect: () -> Unit,
     home: () -> Offset
 ) {
-    val problem = (state.status as? AgentStatus.Stopped)?.problem
+    val problem = (state.status as? AgentStatus.Stopped)?.reason
     val onTap = if (problem == null) onEnd else onReconnect
 
     // 0 en la pestaña de la que sale, 1 en su sitio.
@@ -227,8 +233,8 @@ private fun AnimatedVisibilityScope.FloatingAgent(
         // Los subtítulos van hacia el lado de la pantalla donde hay sitio.
         val isLow by remember(screen) { derivedStateOf { place().y > screen.height / 2 } }
         val text = when {
-            problem != null -> "${problem.explanation} Toca para seguir."
-            state.status == AgentStatus.Connecting && BuildConfig.DEBUG -> "Modo de prueba: usa datos ficticios"
+            problem != null -> problem.explanation
+            state.status == AgentStatus.Connecting && state.caption.isEmpty() && BuildConfig.DEBUG -> "Modo de prueba: usa datos ficticios"
             else -> state.caption
         }
         val corner = TransformOrigin(0.5f, if (isLow) 1f else 0f)
@@ -336,12 +342,13 @@ private val AgentUiState.statusText: String
         AgentStatus.Off -> ""
     }
 
-private val AgentProblem.explanation: String
+private val VoiceStopReason.explanation: String
     get() = when (this) {
-        AgentProblem.NO_NETWORK -> "Se perdió la conexión."
-        AgentProblem.TIME_LIMIT -> "Pasaron 3 minutos."
-        AgentProblem.INTERRUPTED -> "Se interrumpió la conversación."
-        AgentProblem.MICROPHONE -> "Otra app está usando el micrófono."
-        AgentProblem.QUOTA -> "El agente llegó a su límite de uso."
-        AgentProblem.UNAVAILABLE -> "El agente no está disponible ahora."
+        VoiceStopReason.NO_NETWORK -> "No hay conexión. Toca para seguir."
+        VoiceStopReason.TIME_LIMIT -> "Pasaron 3 minutos. Toca para seguir."
+        VoiceStopReason.INTERRUPTED -> "Se interrumpió la conversación. Toca para seguir."
+        VoiceStopReason.MICROPHONE -> "Otra app está usando el micrófono. Toca para seguir."
+        VoiceStopReason.BAD_CREDENTIAL -> "La clave del agente no funciona. Toca para revisarla en Ajustes."
+        VoiceStopReason.QUOTA -> "El agente llegó a su límite de uso. Prueba más tarde."
+        VoiceStopReason.UNAVAILABLE -> "El agente no está disponible ahora. Toca para seguir."
     }

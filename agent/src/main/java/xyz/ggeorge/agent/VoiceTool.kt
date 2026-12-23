@@ -13,5 +13,16 @@ data class VoiceTool(
  */
 data class VoiceToolParameter(val name: String, val description: String)
 
+/** Lo que el modelo puede hacer. Lo implementa la app. */
+interface VoiceToolbox {
+    val tools: List<VoiceTool>
+
+    /**
+     * El modelo puede cancelar una llamada a medias o pedir otra vez lo mismo: repetirla debe dejar
+     * todo como estaba.
+     */
+    suspend fun execute(name: String, args: Map<String, String>): VoiceToolResult
+}
+
 /** Lo que se le contesta al modelo. */
 data class VoiceToolResult(val isSuccess: Boolean, val data: Map<String, String>)

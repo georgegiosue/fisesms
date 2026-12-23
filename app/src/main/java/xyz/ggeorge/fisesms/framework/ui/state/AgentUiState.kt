@@ -1,5 +1,6 @@
 package xyz.ggeorge.fisesms.framework.ui.state
 
+import xyz.ggeorge.agent.VoiceStopReason
 import xyz.ggeorge.fisesms.agent.AgentState
 
 data class AgentUiState(
@@ -16,10 +17,8 @@ sealed interface AgentStatus {
     data object Speaking : AgentStatus
 
     /** La conversación se detuvo sin que el usuario la terminara; lo entendido se conserva. */
-    data class Stopped(val problem: AgentProblem) : AgentStatus
+    data class Stopped(val reason: VoiceStopReason) : AgentStatus
 
     /** Hay una sesión abierta, o abriéndose. */
     val isActive: Boolean get() = this is Connecting || this is Listening || this is Speaking
 }
-
-enum class AgentProblem { NO_NETWORK, TIME_LIMIT, INTERRUPTED, MICROPHONE, QUOTA, UNAVAILABLE }

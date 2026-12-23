@@ -24,7 +24,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
- * Traduce entre los mensajes de la Live API y los tipos de `voice/`. No abre conexiones, así que se
+ * Traduce entre los mensajes de la Live API y los tipos de este módulo. No abre conexiones, así que se
  * prueba con mensajes de ejemplo.
  *
  * https://aistudio.google.com/api-reference/live
