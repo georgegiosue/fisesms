@@ -1,63 +1,23 @@
 package xyz.ggeorge.fisesms.data.api
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
-import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
+import java.io.IOException
 
-fun uploadImageToApi(
-    filePath: String?,
-    onSuccess: (couponRegion: String, couponCode: String, dniRegion: String, dniNumber: String, processingTime: String) -> Unit,
-    onError: (errorMessage: String) -> Unit
-) {
+data class CouponReading(val dni: String, val code: String)
 
-    if (filePath.isNullOrEmpty()) {
-        onError("Error: La ruta del archivo es nula o vacía.")
-        return
+/** Envía la foto del vale al servidor y devuelve los textos que reconoció. */
+@Deprecated("El modelo que lee los vales ya no se mantiene. Se conserva en Configuración avanzada.")
+suspend fun readCouponFromImage(image: File): CouponReading {
+    val body = image.asRequestBody("image/jpeg".toMediaTypeOrNull())
+    val part = MultipartBody.Part.createFormData("file", image.name, body)
+
+    val response = RetrofitClient.instance.uploadImage(part)
+    val content = response.body()
+    if (!response.isSuccessful || content == null) {
+        throw IOException("Respuesta ${response.code()} del servidor de lectura")
     }
-
-    val file = File(filePath)
-
-    if (!file.exists()) {
-        onError("Error: Archivo no encontrado en la ruta especificada.")
-        return
-    }
-
-    val requestBody = RequestBody.create("image/jpeg".toMediaTypeOrNull(), file)
-    val multipartBody = MultipartBody.Part.createFormData("file", file.name, requestBody)
-
-    val apiService = RetrofitClient.instance
-
-    CoroutineScope(Dispatchers.IO).launch {
-        try {
-            val response = apiService.uploadImage(multipartBody)
-            withContext(Dispatchers.Main) {
-                if (response.isSuccessful) {
-                    val apiResponse = response.body()
-                    if (apiResponse != null) {
-                        onSuccess(
-                            apiResponse.coupon.region,
-                            apiResponse.coupon.code,
-                            apiResponse.dni.region,
-                            apiResponse.dni.number,
-                            apiResponse.metadata.processing_time
-                        )
-                    } else {
-                        onError("Error al obtener la respuesta del servidor.")
-                    }
-                } else {
-                    onError("Error al enviar la imagen: ${response.message()}")
-                }
-            }
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                e.printStackTrace()
-                onError("Error al enviar la imagen: ${e.message ?: "Detalles no disponibles"}")
-            }
-        }
-    }
+    return CouponReading(dni = content.dni.number, code = content.coupon.code)
 }

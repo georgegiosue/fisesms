@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@Deprecated("El modelo que lee los vales ya no se mantiene. Se conserva en Configuración avanzada.")
 @Composable
 fun CameraUIControls(
     isFlashEnabled: Boolean,

@@ -12,7 +12,8 @@ package xyz.ggeorge.core.util
  * IMPORTE: S/. 20
  *
  * 2. Vale Procesado anteriormente
- * VALE PROCESADO: 2024/10/25 22:45:04 000010271692612
+ * VALE PROCESADO: 2024/10/25 22:45:04 000010123456781
+ * El número final es el RUC del agente que lo canjeó, relleno con ceros (ver FiseAgent).
  *
  * 3. Vale No Procesado
  * DOC.BENEF. O VALE ERRADO
@@ -43,11 +44,14 @@ sealed class FiseRegex {
         }
 
         object WRONG : FiseRegex() {
-            override val pattern = Regex("DOC\\.BENEF\\. O VALE ERRADO", RegexOption.IGNORE_CASE)
+            override val pattern = Regex("DOC\\.BENEF\\.", RegexOption.IGNORE_CASE)
         }
 
-        object SYNTAX_ERROR : FiseRegex() {
-            override val pattern = Regex(".*", RegexOption.DOT_MATCHES_ALL)
+        object BALANCE : FiseRegex() {
+            override val pattern = Regex(
+                "Saldo contable:\\s*S/\\.?\\s*(-?\\d[\\d,]*(?:\\.\\d+)?)",
+                RegexOption.IGNORE_CASE
+            )
         }
     }
 }

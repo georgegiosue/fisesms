@@ -1,268 +1,313 @@
 package xyz.ggeorge.fisesms.framework.ui.navigation.screens.process
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.background
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cancel
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import xyz.ggeorge.components.ButtonLabel
+import xyz.ggeorge.components.Confetti
+import xyz.ggeorge.components.FiseVoucher
+import xyz.ggeorge.components.VoucherReaction
+import xyz.ggeorge.components.VoucherRow
 import xyz.ggeorge.core.domain.Fise
-import xyz.ggeorge.core.domain.exceptions.FiseError
-import xyz.ggeorge.core.domain.state.FiseState
-import xyz.ggeorge.core.domain.state.ProcessState
+import xyz.ggeorge.core.domain.FiseAgent
+import xyz.ggeorge.core.util.formatSoles
+import xyz.ggeorge.fisesms.framework.ui.lib.HANDWRITTEN_DATE
+import xyz.ggeorge.fisesms.framework.ui.lib.formatDate
+import xyz.ggeorge.theme.SignalColors
 
-data class TransactionResultColors(
-    val successColor: Color,
-    val warningColor: Color,
-    val errorColor: Color
-)
-
+/**
+ * Resultado a pantalla completa y sin adornos: el vale, qué pasó y un botón. El color queda
+ * solo en la etiqueta del vale y en el monto.
+ */
 @Composable
-fun TransactionResult(
-    processState: ProcessState,
-    fise: Fise,
-    lastFiseSent: Fise.ToSend?,
-    fiseError: FiseError,
-    accentColors: TransactionResultColors,
-    modifier: Modifier = Modifier
+fun TransactionResultScreen(
+    outcome: TransactionOutcome,
+    onClose: () -> Unit,
+    onRetry: () -> Unit,
+    onClaimAgent: (FiseAgent) -> Unit,
+    modifier: Modifier = Modifier,
+    isNew: Boolean = false
 ) {
-    when (processState) {
-        ProcessState.INITIAL -> {
-            Box(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Sin transacciones",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.alpha(0.35f),
-                    textAlign = TextAlign.Center
-                )
+    BackHandler(onBack = onClose)
+
+    // El confeti sale una vez por canje: verlo al repasar un vale viejo haría pensar que volvió a
+    // ingresar dinero. Se guarda para no repetirlo al girar la pantalla.
+    var hasCelebrated by rememberSaveable(outcome.coupon?.code) { mutableStateOf(false) }
+    var showConfetti by remember(outcome.coupon) { mutableStateOf(false) }
+    val amountScale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+
+    Surface(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .safeDrawingPadding()
+                .padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                val isShort = maxHeight < 560.dp
+
+                // Cabe sin desplazarse; el scroll es solo para letra muy grande o pantalla horizontal.
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .widthIn(max = 480.dp)
+                        .padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    // El vale va arriba: el aviso del SMS entrante tapa esa zona unos segundos, y no
+                    // debe esconder el monto.
+                    FiseVoucher(
+                        coupon = outcome.coupon,
+                        phase = outcome.phase,
+                        mark = outcome.mark,
+                        redeemedOn = outcome.redeemedOn,
+                        amount = outcome.amount,
+                        reaction = when (outcome.kind) {
+                            OutcomeKind.SUCCESS -> VoucherReaction.JUMP
+                            OutcomeKind.ERROR -> VoucherReaction.SHAKE
+                            else -> VoucherReaction.NONE
+                        },
+                        compact = isShort,
+                        onMarked = {
+                            if (outcome.kind == OutcomeKind.SUCCESS && isNew && !hasCelebrated) {
+                                hasCelebrated = true
+                                showConfetti = true
+                                scope.launch {
+                                    amountScale.animateTo(1.12f, tween(160))
+                                    amountScale.animateTo(1f, spring(Spring.DampingRatioMediumBouncy))
+                                }
+                            }
+                        },
+                        modifier = Modifier.padding(top = 24.dp, bottom = if (isShort) 20.dp else 32.dp)
+                    )
+                    AnimatedContent(
+                        targetState = outcome,
+                        contentKey = { it.title },
+                        transitionSpec = {
+                            fadeIn(tween(220, delayMillis = 120)) togetherWith fadeOut(tween(120))
+                        },
+                        label = "texto"
+                    ) { shown ->
+                        OutcomeText(
+                            outcome = shown,
+                            isShort = isShort,
+                            amountModifier = Modifier.graphicsLayer {
+                                scaleX = amountScale.value
+                                scaleY = amountScale.value
+                                transformOrigin = TransformOrigin(0f, 0.6f)
+                            }
+                        )
+                    }
+                }
             }
-        }
 
-        ProcessState.PROCESSING_COUPON -> {
-            ProcessingIndicator(modifier = modifier)
-        }
-
-        ProcessState.COUPON_RECEIVED -> {
-            var visible by remember(processState, fise) { mutableStateOf(false) }
-            LaunchedEffect(processState, fise) {
-                visible = true
-            }
-
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(400)) + slideInVertically(tween(300))
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                when (fise.state) {
-                    FiseState.PROCESSED -> {
-                        val processed = fise as Fise.Processed
-                        ResultRow(
-                            icon = Icons.Rounded.CheckCircle,
-                            accentColor = accentColors.successColor,
-                            title = "Vale Procesado",
-                            detail = "Vale: ${processed.code}\nDNI: ${processed.dni} · S/${processed.amount}",
-                            modifier = modifier
-                        )
-                    }
-
-                    FiseState.PREVIOUSLY_PROCESSED -> {
-                        val prev = fise as Fise.PreviouslyProcessed
-                        ResultRow(
-                            icon = Icons.Rounded.Warning,
-                            accentColor = accentColors.warningColor,
-                            title = "Procesado anteriormente",
-                            detail = "Vale: ${lastFiseSent?.code ?: "N/A"}\nAgente: ${prev.agentDNI}",
-                            modifier = modifier
-                        )
-                    }
-
-                    FiseState.WRONG -> {
-                        ResultRow(
-                            icon = Icons.Rounded.Cancel,
-                            accentColor = accentColors.errorColor,
-                            title = "Datos incorrectos",
-                            detail = "Verifique que los datos estén correctos",
-                            modifier = modifier
-                        )
-                    }
-
-                    FiseState.SYNTAX_ERROR -> {
-                        ResultRow(
-                            icon = Icons.Rounded.Cancel,
-                            accentColor = accentColors.errorColor,
-                            title = "Error de sintaxis",
-                            detail = "Verifique el DNI y/o código de vale",
-                            modifier = modifier
-                        )
-                    }
-
-                    else -> {}
+                // Con un toque queda guardado, sin tener que escribirlo en Ajustes.
+                outcome.unknownAgent?.let { agent ->
+                    SecondaryButton("El ${agent.label} es mío") { onClaimAgent(agent) }
+                }
+                if (outcome.canRetry) {
+                    MainButton("Intentar de nuevo", onRetry)
+                    SecondaryButton(outcome.closeLabel, onClose)
+                } else {
+                    MainButton(outcome.closeLabel, onClose)
                 }
             }
         }
-
-        ProcessState.ERROR_PROCESSING_COUPON -> {
-            var visible by remember(processState, fiseError) { mutableStateOf(false) }
-            LaunchedEffect(processState, fiseError) {
-                visible = true
-            }
-
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(400)) + slideInVertically(tween(300))
-            ) {
-                ResultRow(
-                    icon = Icons.Rounded.Cancel,
-                    accentColor = accentColors.errorColor,
-                    title = "Error al procesar",
-                    detail = fiseError.message,
-                    modifier = modifier
-                )
-            }
-        }
-
-        else -> {}
+        if (showConfetti) Confetti(Modifier.fillMaxSize())
     }
 }
 
 @Composable
-private fun ProcessingIndicator(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "processing")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+private fun OutcomeText(
+    outcome: TransactionOutcome,
+    isShort: Boolean,
+    amountModifier: Modifier
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Assertive }
     ) {
-        Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(28.dp),
-                strokeWidth = 3.dp,
-                strokeCap = StrokeCap.Round,
-                color = MaterialTheme.colorScheme.primary
+        Text(text = outcome.title, style = MaterialTheme.typography.headlineMedium)
+        outcome.amount?.let {
+            Text(
+                text = formatSoles(it),
+                fontSize = 46.sp,
+                lineHeight = 54.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isSystemInDarkTheme()) SignalColors.MoneyOnDark else SignalColors.Money,
+                modifier = amountModifier
             )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(
-                    text = "Procesando vale",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.graphicsLayer(alpha = pulse)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Esperando respuesta del servicio...",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.alpha(0.5f)
-                )
+        }
+        outcome.message?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(top = if (outcome.amount == null) 4.dp else 0.dp)
+            )
+        }
+        if (outcome.facts.isNotEmpty()) {
+            Column(
+                modifier = Modifier.padding(top = if (isShort) 10.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isShort) 2.dp else 6.dp)
+            ) {
+                outcome.facts.forEach { FactRow(it) }
             }
         }
     }
 }
 
+private val FactLabelWidth: Dp = 104.dp
+
 @Composable
-private fun ResultRow(
-    icon: ImageVector,
-    accentColor: Color,
-    title: String,
-    detail: String,
+private fun FactRow(fact: Fact) {
+    Row(modifier = Modifier.semantics(mergeDescendants = true) { }) {
+        Text(
+            text = fact.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(min = FactLabelWidth)
+        )
+        Text(
+            text = fact.value,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+    }
+}
+
+/**
+ * El último vale en la pantalla principal; al tocarlo se abre el resultado completo. Se dibuja
+ * entero si hay sitio, y si no, en una fila, para no obligar a desplazarse.
+ */
+@Composable
+fun LastTransaction(
+    outcome: TransactionOutcome,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = accentColor.copy(alpha = 0.08f)
+    val height = LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale
+    val title = outcome.amount?.let { "Ingresaron ${formatSoles(it).replace(' ', '\u00A0')}" } ?: outcome.title
+
+    if (height < 700) {
+        VoucherRow(
+            title = title,
+            detail = outcome.coupon?.let { Fise.ToSend.formatCode(it.code) } ?: "Último vale",
+            mark = outcome.mark,
+            onClick = onClick,
+            modifier = modifier
+        )
+        return
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Ver detalle",
+                onClick = onClick
+            )
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.alpha(0.6f),
-                    lineHeight = 20.sp
-                )
-            }
-        }
+        Text(
+            text = "Último vale",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        FiseVoucher(
+            coupon = outcome.coupon,
+            phase = outcome.phase,
+            mark = outcome.mark,
+            redeemedOn = outcome.redeemedOn,
+            amount = outcome.amount,
+            compact = height < 860,
+            animateMark = false,
+            modifier = Modifier.padding(top = 14.dp, bottom = 16.dp)
+        )
     }
 }
+
+@Composable
+private fun MainButton(label: String, onClick: () -> Unit) {
+    Button(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        onClick = onClick
+    ) {
+        ButtonLabel(label)
+    }
+}
+
+@Composable
+private fun SecondaryButton(label: String, onClick: () -> Unit) {
+    TextButton(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        onClick = onClick
+    ) {
+        ButtonLabel(label, maxSize = 18)
+    }
+}
+
+private val TransactionOutcome.redeemedOn: String?
+    get() = redeemedAt?.let { formatDate(it, HANDWRITTEN_DATE) }

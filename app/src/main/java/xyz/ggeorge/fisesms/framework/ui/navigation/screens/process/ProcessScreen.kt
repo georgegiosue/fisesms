@@ -1,15 +1,11 @@
 package xyz.ggeorge.fisesms.framework.ui.navigation.screens.process
 
-import androidx.compose.animation.AnimatedVisibility
+import android.Manifest
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,254 +15,253 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import xyz.ggeorge.components.FormFiseComponent
 import xyz.ggeorge.components.camera.RealtimeVision
 import xyz.ggeorge.core.domain.Fise
-import xyz.ggeorge.core.domain.events.AppEvent
-import xyz.ggeorge.core.domain.state.BalanceState
-import xyz.ggeorge.core.domain.state.ProcessState
+import xyz.ggeorge.core.domain.FiseAgent
+import xyz.ggeorge.fisesms.framework.ui.lib.NOTIFICATION_PERMISSIONS
+import xyz.ggeorge.fisesms.framework.ui.lib.SMS_PERMISSIONS
+import xyz.ggeorge.fisesms.framework.ui.lib.friendlyDate
+import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGate
+import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGranted
+import xyz.ggeorge.fisesms.framework.ui.lib.showPermissionDenied
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.ScreenTitle
+import xyz.ggeorge.fisesms.framework.ui.state.BalanceUiState
+import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
+import xyz.ggeorge.fisesms.framework.ui.state.ProcessUiState
+import xyz.ggeorge.fisesms.framework.ui.state.ScanState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
-import xyz.ggeorge.theme.FiseSuccessfullColorDark
-import xyz.ggeorge.theme.FiseSuccessfullColorLight
-import xyz.ggeorge.theme.FiseWasProcessedColorDark
-import xyz.ggeorge.theme.FiseWasProcessedColorLight
-import xyz.ggeorge.theme.FiseWrongColorDark
-import xyz.ggeorge.theme.FiseWrongColorLight
+
+/** Conecta la pantalla con sus ViewModels; [ProcessScreen] solo recibe datos y funciones. */
+@Suppress("DEPRECATION")
+@Composable
+fun ProcessRoute(
+    vm: FiseViewModel,
+    settingsViewModel: SettingsViewModel,
+    snackbarHostState: SnackbarHostState
+) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+
+    ProcessScreen(
+        state = state,
+        dni = vm.dni,
+        code = vm.code,
+        showScanner = settings.couponScanEnabled,
+        me = settings.agent,
+        snackbarHostState = snackbarHostState,
+        onDniChange = vm::onDniChange,
+        onCodeChange = vm::onCodeChange,
+        onSend = vm::sendCoupon,
+        onCheckBalance = vm::checkBalance,
+        onOpenResult = { vm.openResult() },
+        onPhotoCaptured = vm::scanCoupon
+    )
+}
 
 @Composable
-fun ProcessScreen(
-    vm: FiseViewModel,
-    isDark: Boolean = isSystemInDarkTheme(),
-    settingsViewModel: SettingsViewModel
+private fun ProcessScreen(
+    state: ProcessUiState,
+    dni: String,
+    code: String,
+    showScanner: Boolean,
+    me: FiseAgent?,
+    snackbarHostState: SnackbarHostState,
+    onDniChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onCheckBalance: () -> Unit,
+    onOpenResult: () -> Unit,
+    onPhotoCaptured: (String?) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val outcome = remember(state.coupon, me) { transactionOutcome(state.coupon, me) }
 
-    val coroutine = rememberCoroutineScope()
-
-    val ctx = LocalContext.current
-
-    val accentColors = TransactionResultColors(
-        successColor = if (isDark) FiseSuccessfullColorDark else FiseSuccessfullColorLight,
-        warningColor = if (isDark) FiseWasProcessedColorDark else FiseWasProcessedColorLight,
-        errorColor = if (isDark) FiseWrongColorDark else FiseWrongColorLight
-    )
-
-    val state = vm.processState.collectAsState()
-    val fise = vm.fise.collectAsState()
-    val lastFiseSent = vm.lastFiseSent.collectAsState()
-    val balance = vm.balance.collectAsState()
-    val balanceState = vm.balanceState.collectAsState()
-    val fiseError = vm.fiseError.collectAsState()
-    val aiCouponValue = vm.aiCouponValue.collectAsState()
-    val aiDniValue = vm.aiDniValue.collectAsState()
-    val onAIResponse = vm.onAIResult.collectAsState()
-    val processingTimeSeconds = vm.processingTimeSeconds.collectAsState()
-
-    val realtimeVisionFeatureEnabled =
-        settingsViewModel.realtimeVisionFeatureEnabled.collectAsState(initial = false)
-
-    val scroll = rememberScrollState()
+    val withSmsPermission = rememberPermissionGate(
+        required = SMS_PERMISSIONS,
+        optional = NOTIFICATION_PERMISSIONS
+    ) { permanently ->
+        scope.launch {
+            snackbarHostState.showPermissionDenied(
+                context,
+                "FISE funciona por SMS: sin ese permiso no se puede enviar ni recibir la respuesta.",
+                permanently
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
-            .verticalScroll(scroll)
     ) {
+        ScreenTitle("Procesar")
         Spacer(modifier = Modifier.height(16.dp))
 
-        // (1) Titulo — iOS Large Title style
-        Text(
-            text = "Procesar",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.37.sp
+        // (1) Saldo
+        BalanceSection(
+            state = state.balance,
+            onRefresh = { withSmsPermission(onCheckBalance) }
         )
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // (2) Saldo
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "SALDO CONTABLE",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.8.sp,
-                    modifier = Modifier.alpha(0.45f)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                if (balanceState.value == BalanceState.CHECKING_BALANCE) {
-                    BalanceLoadingIndicator()
-                } else {
-                    Text(
-                        text = balance.value,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.37.sp
-                    )
-                }
-            }
-            IconButton(onClick = {
-                coroutine.launch {
-                    vm.onEvent(AppEvent.CHECK_BALANCE, ctx)
-                }
-            }) {
-                Icon(
-                    Icons.Rounded.Refresh,
-                    contentDescription = "Consultar saldo",
-                    modifier = Modifier
-                        .size(26.dp)
-                        .alpha(0.4f)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // (3) Camara AI
-        AnimatedVisibility(realtimeVisionFeatureEnabled.value) {
-            Column {
-                RealtimeVision { imagePath: String? ->
-                    coroutine.launch {
-                        vm.setAIImagePath(imagePath)
-                        vm.onEvent(AppEvent.AI_PROCESS, ctx)
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-
-        if (processingTimeSeconds.value > 0.00F) {
-            Text(
-                text = "Imagen procesada en ${processingTimeSeconds.value}s",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.alpha(0.5f)
+        // (2) Escáner sin mantenimiento; solo aparece si se activa en Configuración avanzada
+        if (showScanner) {
+            CouponScanner(
+                state = state.scan,
+                snackbarHostState = snackbarHostState,
+                onPhotoCaptured = onPhotoCaptured
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
-        if (state.value == ProcessState.ERROR_AI_PROCESS) {
-            var isVisible by remember { mutableStateOf(true) }
-
-            LaunchedEffect(Unit) {
-                delay(5000)
-                isVisible = false
-            }
-
-            if (isVisible) {
-                Text(
-                    text = "Error al procesar la imagen, intente de nuevo",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-
-        // (4) Formulario
+        // (3) Formulario
         FormFiseComponent(
-            coroutine,
-            onAIResponse.value,
-            aiCouponValue.value,
-            aiDniValue.value,
-            { vm.setOnAIResult(false) },
-            onSubmit = { coroutineScope: CoroutineScope, fise ->
+            dni = dni,
+            code = code,
+            onDniChange = onDniChange,
+            onCodeChange = onCodeChange,
+            submitLabel = when (state.coupon) {
+                is CouponStatus.Sending -> "Enviando…"
+                is CouponStatus.Waiting -> "Esperando respuesta…"
+                else -> "Enviar"
+            },
+            canSubmit = Fise.ToSend(dni, code).isComplete && !state.coupon.isInFlight,
+            onSubmit = { withSmsPermission(onSend) }
+        )
 
-                coroutineScope.launch {
+        // (4) Último vale: solo un resumen, el resultado completo se abre aparte
+        outcome?.let {
+            Spacer(modifier = Modifier.height(12.dp))
+            LastTransaction(outcome = it, onClick = onOpenResult)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
 
-                    with(vm) {
+/**
+ * El último saldo se queda siempre en su sitio. Mientras llega uno nuevo solo gira el icono y cambia
+ * la línea de la fecha: nada salta ni desaparece.
+ */
+@Composable
+private fun BalanceSection(state: BalanceUiState, onRefresh: () -> Unit) {
+    val balance = state.last
 
-                        setFise(fise)
-                        onEvent(AppEvent.PROCESS_COUPON, ctx)
-                    }
-                }
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Saldo contable",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (balance != null) {
+                Text(text = balance.label, style = MaterialTheme.typography.headlineLarge)
             }
-        )
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // (5) Resultado
-        Text(
-            text = "ULTIMA TRANSACCION",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.8.sp,
-            modifier = Modifier.alpha(0.45f)
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-
-        TransactionResult(
-            processState = state.value,
-            fise = fise.value,
-            lastFiseSent = lastFiseSent.value,
-            fiseError = fiseError.value,
-            accentColors = accentColors
-        )
-        Spacer(modifier = Modifier.height(32.dp))
+            Text(
+                text = when {
+                    state.isChecking -> "Consultando…"
+                    state.error != null -> state.error
+                    balance != null -> friendlyDate(balance.updatedAt)
+                    state.isLoading -> ""
+                    else -> "Aún no lo has consultado"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (state.error != null && !state.isChecking) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+        IconButton(enabled = !state.isChecking, onClick = onRefresh) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Consultar saldo",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(28.dp)
+                    .then(if (state.isChecking) Modifier.spinning() else Modifier)
+            )
+        }
     }
 }
 
 @Composable
-private fun BalanceLoadingIndicator() {
-    val infiniteTransition = rememberInfiniteTransition(label = "balance")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "balancePulse"
+private fun Modifier.spinning(): Modifier {
+    val angle = rememberInfiniteTransition(label = "consulta").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
+        label = "giro"
     )
+    return graphicsLayer { rotationZ = angle.value }
+}
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(22.dp),
-            strokeWidth = 2.5.dp,
-            strokeCap = StrokeCap.Round,
-            color = MaterialTheme.colorScheme.primary
-        )
+@Suppress("DEPRECATION")
+@Composable
+private fun CouponScanner(
+    state: ScanState,
+    snackbarHostState: SnackbarHostState,
+    onPhotoCaptured: (String?) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    if (rememberPermissionGranted(Manifest.permission.CAMERA)) {
+        RealtimeVision(isBusy = state == ScanState.Reading, onPhotoCaptured = onPhotoCaptured)
+    } else {
+        // El permiso se pudo retirar desde los ajustes del teléfono.
+        val withCamera = rememberPermissionGate(listOf(Manifest.permission.CAMERA)) { permanently ->
+            scope.launch {
+                snackbarHostState.showPermissionDenied(
+                    context, "Sin la cámara no se puede escanear el vale.", permanently
+                )
+            }
+        }
+        OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { withCamera {} }) {
+            Text("Activar cámara para escanear")
+        }
+    }
+
+    val message = when (state) {
+        ScanState.Idle -> null
+        ScanState.Reading -> "Leyendo la foto…"
+        ScanState.Done -> "Datos leídos. Compáralos con el vale antes de enviar."
+        is ScanState.Failed -> state.message
+    }
+    if (message != null) {
         Text(
-            text = "Consultando...",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.graphicsLayer(alpha = pulse)
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (state is ScanState.Failed) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
     }
 }

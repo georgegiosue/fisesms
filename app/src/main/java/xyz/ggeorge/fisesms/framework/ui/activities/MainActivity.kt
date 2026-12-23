@@ -1,17 +1,24 @@
 package xyz.ggeorge.fisesms.framework.ui.activities
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,16 +26,22 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -36,18 +49,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import xyz.ggeorge.fisesms.FiseSMSApp
-import xyz.ggeorge.fisesms.framework.ui.lib.RequestPermissions
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.charts.Charts
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.charts.ChartsScreen
+import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.Process
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.ProcessScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.ProcessRoute
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.TransactionResultScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.Settings
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.SettingsScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.SettingsRoute
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.Transactions
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.TransactionsScreen
-import xyz.ggeorge.fisesms.framework.ui.viewmodels.ChartsViewModel
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.TransactionsRoute
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
+import xyz.ggeorge.fisesms.framework.ui.viewmodels.HistoryViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
+import xyz.ggeorge.fisesms.interactors.implementation.SMSManager
 import xyz.ggeorge.theme.FisesmsTheme
 
 private data class TabItem(
@@ -59,46 +73,57 @@ private data class TabItem(
 
 private val tabs = listOf(
     TabItem("Procesar", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, Process),
-    TabItem("Historial", Icons.Filled.Receipt, Icons.Outlined.ReceiptLong, Transactions),
+    TabItem("Historial", Icons.Filled.Receipt, Icons.AutoMirrored.Outlined.ReceiptLong, Transactions),
     TabItem("Ajustes", Icons.Filled.Settings, Icons.Outlined.Settings, Settings)
 )
 
 class MainActivity : ComponentActivity() {
 
-    private val fiseDao by lazy { (application as FiseSMSApp).fiseDao }
-
-    private val viewModel by viewModels<FiseViewModel>(
-        factoryProducer = {
-            object : ViewModelProvider.Factory {
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return FiseViewModel(fiseDao) as T
-                }
+    private val viewModel by viewModels<FiseViewModel> {
+        viewModelFactory {
+            initializer {
+                val app = application as FiseSMSApp
+                FiseViewModel(
+                    repository = app.fiseRepository,
+                    settings = app.settingsRepository.settings,
+                    smsManager = SMSManager(app),
+                    savedState = createSavedStateHandle()
+                )
             }
         }
-    )
+    }
 
-    private val chartsViewModel by viewModels<ChartsViewModel>(
-        factoryProducer = {
-            object : ViewModelProvider.Factory {
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ChartsViewModel(fiseDao) as T
-                }
-            }
+    private val historyViewModel by viewModels<HistoryViewModel> {
+        viewModelFactory {
+            initializer { HistoryViewModel((application as FiseSMSApp).fiseRepository) }
         }
-    )
+    }
 
-    private val settingsViewModel by viewModels<SettingsViewModel>()
+    private val settingsViewModel by viewModels<SettingsViewModel> {
+        viewModelFactory {
+            initializer { SettingsViewModel((application as FiseSMSApp).settingsRepository) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openResultIfRequested(intent)
         setContent {
             FisesmsTheme {
-                RequestPermissions(onDismissRequest = {
-                    finish()
-                })
-
-                ActivityContent(viewModel, settingsViewModel, chartsViewModel)
+                ActivityContent(viewModel, historyViewModel, settingsViewModel)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openResultIfRequested(intent)
+    }
+
+    private fun openResultIfRequested(intent: Intent) {
+        if (intent.getBooleanExtra(FiseNotificationHelper.EXTRA_OPEN_RESULT, false)) {
+            viewModel.openResult(isNew = true)
         }
     }
 }
@@ -106,14 +131,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ActivityContent(
     viewModel: FiseViewModel,
-    settingsViewModel: SettingsViewModel,
-    chartsViewModel: ChartsViewModel
+    historyViewModel: HistoryViewModel,
+    settingsViewModel: SettingsViewModel
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val processUiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val me = settingsViewModel.settings.collectAsStateWithLifecycle().value.agent
+    val outcome = remember(processUiState.coupon, me) { transactionOutcome(processUiState.coupon, me) }
+    val showResult = processUiState.isResultOpen && outcome != null
 
     Scaffold(
+        // Con el resultado encima, el lector de pantalla no debe leer lo que queda debajo.
+        modifier = if (showResult) Modifier.clearAndSetSemantics { } else Modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -136,18 +170,18 @@ fun ActivityContent(
                         icon = {
                             Icon(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label
+                                contentDescription = null
                             )
                         },
                         label = {
                             Text(
                                 text = tab.label,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
                         )
                     )
                 }
@@ -156,22 +190,47 @@ fun ActivityContent(
     ) { innerPadding ->
 
         NavHost(
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
             navController = navController,
             startDestination = Process
         ) {
             composable<Process> {
-                ProcessScreen(vm = viewModel, settingsViewModel = settingsViewModel)
+                ProcessRoute(
+                    vm = viewModel,
+                    settingsViewModel = settingsViewModel,
+                    snackbarHostState = snackbarHostState
+                )
             }
             composable<Transactions> {
-                TransactionsScreen(vm = viewModel)
-            }
-            composable<Charts> {
-                ChartsScreen(vm = chartsViewModel)
+                TransactionsRoute(vm = historyViewModel)
             }
             composable<Settings> {
-                SettingsScreen(viewModel = settingsViewModel)
+                SettingsRoute(
+                    viewModel = settingsViewModel,
+                    snackbarHostState = snackbarHostState
+                )
             }
+        }
+    }
+
+    // Va por encima de todo: el resultado se ve igual desde cualquier pestaña.
+    AnimatedVisibility(
+        visible = showResult,
+        // Sube opaca: con un fundido se leían a la vez los textos de las dos pantallas.
+        enter = slideInVertically(tween(320)) { it },
+        exit = slideOutVertically(tween(260)) { it }
+    ) {
+        outcome?.let {
+            TransactionResultScreen(
+                outcome = it,
+                onClose = viewModel::closeResult,
+                onRetry = viewModel::sendCoupon,
+                onClaimAgent = { agent -> settingsViewModel.setAgentDocument(agent.document) },
+                isNew = processUiState.isResultNew
+            )
         }
     }
 }
