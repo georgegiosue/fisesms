@@ -11,6 +11,9 @@ import xyz.ggeorge.fisesms.data.database.AppDatabase
 import xyz.ggeorge.fisesms.data.settings.SettingsRepository
 import xyz.ggeorge.fisesms.framework.logger.ReleaseTree
 import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
+import xyz.ggeorge.fisesms.voice.VoiceAgent
+import xyz.ggeorge.fisesms.voice.VoiceCredential
+import xyz.ggeorge.fisesms.voice.gemini.GeminiVoiceAgent
 
 class FiseSMSApp : Application() {
 
@@ -27,6 +30,12 @@ class FiseSMSApp : Application() {
     val fiseRepository by lazy { FiseRepository(db.fiseDao) }
 
     val settingsRepository by lazy { SettingsRepository(applicationContext) }
+
+    /** Null si no hay clave: entonces la función de voz no aparece. */
+    val voiceAgent: VoiceAgent? by lazy {
+        BuildConfig.GEMINI_API_KEY.takeIf { it.isNotEmpty() }
+            ?.let { key -> GeminiVoiceAgent { VoiceCredential.ApiKey(key) } }
+    }
 
     /** Para trabajo que no depende de ninguna pantalla, como guardar un SMS recibido. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -43,11 +43,14 @@ android {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = true
+            // Solo en debug: una clave dentro de un APK publicado se puede extraer.
+            buildConfigField("String", "GEMINI_API_KEY", "\"${envOrProp("GEMINI_API_KEY").orEmpty().trim()}\"")
         }
         getByName("release") {
             if (rootProject.file("secrets/release-keystore.jks").exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
+            buildConfigField("String", "GEMINI_API_KEY", "\"\"")
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
