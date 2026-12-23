@@ -12,43 +12,36 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectIndexed
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.SMS
-import xyz.ggeorge.core.domain.exceptions.FiseError
-import xyz.ggeorge.core.domain.state.BalanceState
-import xyz.ggeorge.core.domain.state.FiseState
-import xyz.ggeorge.core.domain.state.ProcessState
+import xyz.ggeorge.fisesms.data.CouponReply
+import xyz.ggeorge.fisesms.data.FiseRepository
 import xyz.ggeorge.fisesms.data.api.CouponReading
 import xyz.ggeorge.fisesms.data.api.readCouponFromImage
-import xyz.ggeorge.fisesms.data.dao.FiseDao
-import xyz.ggeorge.fisesms.data.entities.ProcessingResultEntity
 import xyz.ggeorge.fisesms.data.settings.AppSettings
-import xyz.ggeorge.fisesms.framework.ui.state.CouponsState
+import xyz.ggeorge.fisesms.framework.ui.state.BalanceUiState
+import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
+import xyz.ggeorge.fisesms.framework.ui.state.ProcessUiState
 import xyz.ggeorge.fisesms.framework.ui.state.ScanState
 import xyz.ggeorge.fisesms.interactors.abstraction.ISMSManager
 import xyz.ggeorge.fisesms.interactors.abstraction.SmsSendException
-import xyz.ggeorge.fisesms.interactors.implementation.FiseStateResolver
 import java.io.File
-
-data class Balance(val label: String, val updatedAt: Long)
+import java.util.Date
 
 class FiseViewModel(
-    private val fiseDao: FiseDao,
+    private val repository: FiseRepository,
     private val settings: Flow<AppSettings>,
     private val smsManager: ISMSManager,
     private val savedState: SavedStateHandle,
+    private val now: () -> Long = System::currentTimeMillis,
     @Suppress("DEPRECATION")
     private val readCoupon: suspend (File) -> CouponReading = ::readCouponFromImage,
 ) : ViewModel() {
@@ -57,6 +50,9 @@ class FiseViewModel(
         const val REPLY_TIMEOUT_MS = 120_000L
         private const val DNI_KEY = "dni"
         private const val CODE_KEY = "code"
+        private const val PENDING_DNI_KEY = "pending_dni"
+        private const val PENDING_CODE_KEY = "pending_code"
+        private const val PENDING_SINCE_KEY = "pending_since"
     }
 
     private val logger = Timber.tag("FiseViewModel")
@@ -67,107 +63,89 @@ class FiseViewModel(
     var code by mutableStateOf(savedState[CODE_KEY] ?: "")
         private set
 
-    private val _processState = MutableStateFlow(ProcessState.INITIAL)
-    val processState: StateFlow<ProcessState> = _processState.asStateFlow()
+    private val _uiState = MutableStateFlow(ProcessUiState())
+    val uiState: StateFlow<ProcessUiState> = _uiState.asStateFlow()
 
-    /** Última respuesta de FISE sobre un vale. */
-    private val _result = MutableStateFlow<Fise?>(null)
-    val result: StateFlow<Fise?> = _result.asStateFlow()
-
-    private val _lastFiseSent = MutableStateFlow<Fise.ToSend?>(null)
-    val lastFiseSent: StateFlow<Fise.ToSend?> = _lastFiseSent.asStateFlow()
-
-    private val _fiseError = MutableStateFlow(FiseError(""))
-    val fiseError: StateFlow<FiseError> = _fiseError.asStateFlow()
-
-    /** El resultado ocupa toda la pantalla hasta que el usuario lo cierra. */
-    private val _isResultOpen = MutableStateFlow(false)
-    val isResultOpen: StateFlow<Boolean> = _isResultOpen.asStateFlow()
-
-    private val _balance = MutableStateFlow<Balance?>(null)
-    val balance: StateFlow<Balance?> = _balance.asStateFlow()
-
-    private val _balanceState = MutableStateFlow(BalanceState.INITIAL)
-    val balanceState: StateFlow<BalanceState> = _balanceState.asStateFlow()
-
-    private val _balanceError = MutableStateFlow(FiseError(""))
-    val balanceError: StateFlow<FiseError> = _balanceError.asStateFlow()
-
-    private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
-    val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
-
-    val state: StateFlow<CouponsState> = fiseDao.getAllOrderedByProcessedTimestampDesc()
-        .map { CouponsState(coupons = it, isLoading = false) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CouponsState())
+    /** Vale enviado que aún no tiene respuesta; sobrevive a que Android cierre la app. */
+    private var pending: Fise.ToSend? = null
 
     private var couponReplyTimeout: Job? = null
     private var balanceReplyTimeout: Job? = null
 
     init {
-        observeCouponResult()
+        restorePending()
+        observeCouponReply()
         observeBalance()
     }
 
-    // Room vuelve a emitir ante cualquier cambio en la tabla; distinctUntilChanged evita que una
-    // respuesta de saldo se tome como una respuesta nueva del vale, y viceversa.
-    private fun observeCouponResult() {
+    /** Si Android cerró la app durante la espera, se retoma: así nadie reenvía el vale por error. */
+    private fun restorePending() {
+        val coupon = Fise.ToSend(
+            dni = savedState[PENDING_DNI_KEY] ?: return,
+            code = savedState[PENDING_CODE_KEY] ?: return
+        )
+        val elapsed = now() - (savedState.get<Long>(PENDING_SINCE_KEY) ?: return)
+        pending = coupon
+        _uiState.update { it.copy(coupon = CouponStatus.Waiting(coupon), isResultOpen = true) }
+        startReplyTimeout(coupon, (REPLY_TIMEOUT_MS - elapsed).coerceIn(0, REPLY_TIMEOUT_MS))
+    }
+
+    private fun observeCouponReply() {
+        val wasPending = pending != null
         viewModelScope.launch {
-            fiseDao.observeResult(ProcessingResultEntity.COUPON_ID)
-                .distinctUntilChanged()
-                .collectIndexed { index, reply ->
-                    if (reply == null) return@collectIndexed
-                    onCouponReply(reply)
-                    // La primera emisión es lo que ya estaba guardado: no se abre sola.
-                    if (index > 0) openResult()
-                }
+            repository.lastCouponReply.collectIndexed { index, reply ->
+                if (reply == null) return@collectIndexed
+                // La primera emisión es lo que ya estaba guardado: no se abre sola, salvo que sea
+                // la respuesta que se estaba esperando.
+                onCouponReply(reply, open = index > 0 || wasPending)
+            }
         }
+    }
+
+    private fun onCouponReply(answer: CouponReply, open: Boolean) {
+        val reply = answer.fise
+        couponReplyTimeout?.cancel()
+        _uiState.update {
+            it.copy(
+                coupon = CouponStatus.Answered(
+                    reply = reply,
+                    sent = answer.sent ?: pending,
+                    receivedAt = Date(answer.receivedAt)
+                ),
+                isResultOpen = it.isResultOpen || open,
+                isResultNew = open
+            )
+        }
+        setPending(null)
+
+        // Un vale ya canjeado no debe quedar listo para reenviarse por error.
+        if (reply is Fise.Processed && reply.dni == dni && reply.code == code) clearForm()
+    }
+
+    private fun clearForm() {
+        onDniChange("")
+        onCodeChange("")
     }
 
     private fun observeBalance() {
         viewModelScope.launch {
-            fiseDao.observeResult(ProcessingResultEntity.BALANCE_ID)
-                .distinctUntilChanged()
-                .filterNotNull()
-                .collect { reply ->
+            repository.lastBalance.collectIndexed { index, balance ->
+                if (index == 0) {
+                    // Lo que ya estaba guardado: se muestra, pero no responde a ninguna consulta.
+                    _uiState.update { it.copy(balance = it.balance.copy(last = balance, isLoading = false)) }
+                } else {
                     balanceReplyTimeout?.cancel()
-                    _balance.value = Balance(
-                        label = FiseStateResolver.balanceLabel(reply.smsBody) ?: reply.smsBody,
-                        updatedAt = reply.timestamp
-                    )
-                    _balanceState.value = BalanceState.BALANCE_CHECKED
+                    _uiState.update { it.copy(balance = BalanceUiState(last = balance, isLoading = false)) }
                 }
+            }
         }
     }
 
-    private fun onCouponReply(reply: ProcessingResultEntity) {
-        // Versiones anteriores guardaban también el saldo en esta fila.
-        if (reply.state == FiseState.CHECK_BALANCE.name) return
+    /** [isNew] si se abre desde el aviso de una respuesta que el usuario aún no ha visto. */
+    fun openResult(isNew: Boolean = false) =
+        _uiState.update { it.copy(isResultOpen = true, isResultNew = isNew) }
 
-        val result = try {
-            Fise.fromSMS(reply.smsBody, FiseState.valueOf(reply.state))
-        } catch (e: Exception) {
-            logger.e(e, "Respuesta guardada con formato inesperado")
-            Fise.SyntaxError(reply.smsBody)
-        }
-
-        couponReplyTimeout?.cancel()
-        _result.value = result
-        _processState.value = ProcessState.COUPON_RECEIVED
-
-        // Un vale ya canjeado no debe quedar listo para reenviarse por error.
-        if (result is Fise.Processed && result.dni == dni && result.code == code) {
-            onDniChange("")
-            onCodeChange("")
-        }
-    }
-
-    fun openResult() {
-        _isResultOpen.value = true
-    }
-
-    fun closeResult() {
-        _isResultOpen.value = false
-    }
+    fun closeResult() = _uiState.update { it.copy(isResultOpen = false, isResultNew = false) }
 
     fun onDniChange(value: String) {
         dni = Fise.ToSend.sanitizeDni(value)
@@ -181,49 +159,70 @@ class FiseViewModel(
 
     fun sendCoupon() {
         val coupon = Fise.ToSend(dni, code)
-        if (!coupon.isComplete || _processState.value.isInFlight) return
+        if (!coupon.isComplete || _uiState.value.coupon.isInFlight) return
 
         // Se cambia antes de lanzar la corrutina para que un doble toque no envíe dos SMS.
-        _processState.value = ProcessState.SENDING_COUPON
-        _lastFiseSent.value = coupon
-        openResult()
+        val sending = CouponStatus.Sending(coupon)
+        _uiState.update { it.copy(coupon = sending, isResultOpen = true) }
         couponReplyTimeout?.cancel()
 
         viewModelScope.launch {
             try {
-                fiseDao.clearResult(ProcessingResultEntity.COUPON_ID)
-                sendToService { alias -> coupon.payload(alias) }
+                val redeemed = repository.findProcessed(coupon.code)
+                if (redeemed != null) {
+                    _uiState.update { it.copy(coupon = CouponStatus.AlreadyRedeemed(coupon, redeemed)) }
+                    clearForm()
+                    return@launch
+                }
+
+                setPending(coupon)
+                repository.startWaitingFor(coupon)
+                sendToService(coupon::payload)
 
                 // La respuesta puede llegar antes que la confirmación del envío.
-                if (_processState.value != ProcessState.SENDING_COUPON) return@launch
-
-                _processState.value = ProcessState.PROCESSING_COUPON
-                couponReplyTimeout = viewModelScope.launch {
-                    delay(REPLY_TIMEOUT_MS)
-                    _processState.value = ProcessState.NO_RESPONSE
-                    openResult()
-                }
+                if (_uiState.value.coupon != sending) return@launch
+                _uiState.update { it.copy(coupon = CouponStatus.Waiting(coupon)) }
+                startReplyTimeout(coupon, REPLY_TIMEOUT_MS)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (_processState.value != ProcessState.SENDING_COUPON) return@launch
-                _fiseError.value = FiseError(userMessage(e))
-                _processState.value = ProcessState.ERROR_PROCESSING_COUPON
-                openResult()
+                val reason = userMessage(e)
+                if (_uiState.value.coupon != sending) return@launch
+                setPending(null)
+                repository.stopWaiting()
+                _uiState.update {
+                    it.copy(coupon = CouponStatus.NotSent(coupon, reason), isResultOpen = true)
+                }
             }
         }
     }
 
+    private fun startReplyTimeout(coupon: Fise.ToSend, millis: Long) {
+        couponReplyTimeout = viewModelScope.launch {
+            delay(millis)
+            _uiState.update {
+                it.copy(coupon = CouponStatus.NoResponse(coupon), isResultOpen = true)
+            }
+        }
+    }
+
+    private fun setPending(coupon: Fise.ToSend?) {
+        pending = coupon
+        savedState[PENDING_DNI_KEY] = coupon?.dni
+        savedState[PENDING_CODE_KEY] = coupon?.code
+        savedState[PENDING_SINCE_KEY] = coupon?.let { now() }
+    }
+
     fun checkBalance() {
-        if (_balanceState.value == BalanceState.CHECKING_BALANCE) return
-        _balanceState.value = BalanceState.CHECKING_BALANCE
+        if (_uiState.value.balance.isChecking) return
+        _uiState.update { it.copy(balance = it.balance.copy(isChecking = true, error = null)) }
         balanceReplyTimeout?.cancel()
 
         viewModelScope.launch {
             try {
                 sendToService(Fise::balancePayload)
 
-                if (_balanceState.value != BalanceState.CHECKING_BALANCE) return@launch
+                if (!_uiState.value.balance.isChecking) return@launch
                 balanceReplyTimeout = viewModelScope.launch {
                     delay(REPLY_TIMEOUT_MS)
                     onBalanceError("FISE no respondió. Intenta de nuevo en unos minutos.")
@@ -231,14 +230,14 @@ class FiseViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (_balanceState.value == BalanceState.CHECKING_BALANCE) onBalanceError(userMessage(e))
+                val message = userMessage(e)
+                if (_uiState.value.balance.isChecking) onBalanceError(message)
             }
         }
     }
 
-    private fun onBalanceError(message: String) {
-        _balanceError.value = FiseError(message)
-        _balanceState.value = BalanceState.ERROR_CHECKING_BALANCE
+    private fun onBalanceError(message: String) = _uiState.update {
+        it.copy(balance = it.balance.copy(isChecking = false, error = message))
     }
 
     private suspend fun sendToService(body: (alias: String) -> String) {
@@ -257,16 +256,16 @@ class FiseViewModel(
     /** Rellena el formulario con lo que se lea de la foto; [imagePath] es null si la captura falló. */
     @Deprecated("El modelo que lee los vales ya no se mantiene.")
     fun scanCoupon(imagePath: String?) {
-        if (_scanState.value == ScanState.Reading) return
+        if (_uiState.value.scan == ScanState.Reading) return
         if (imagePath == null) {
-            _scanState.value = ScanState.Failed("No se pudo tomar la foto. Intenta de nuevo.")
+            setScan(ScanState.Failed("No se pudo tomar la foto. Intenta de nuevo."))
             return
         }
-        _scanState.value = ScanState.Reading
+        setScan(ScanState.Reading)
 
         viewModelScope.launch {
             val image = File(imagePath)
-            _scanState.value = try {
+            val outcome = try {
                 val reading = readCoupon(image)
                 val readDni = Fise.ToSend.sanitizeDni(reading.dni)
                 val readCode = Fise.ToSend.sanitizeCode(reading.code)
@@ -287,6 +286,9 @@ class FiseViewModel(
                 // La foto contiene datos personales: no debe quedarse en la caché.
                 withContext(Dispatchers.IO) { image.delete() }
             }
+            setScan(outcome)
         }
     }
+
+    private fun setScan(scan: ScanState) = _uiState.update { it.copy(scan = scan) }
 }

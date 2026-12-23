@@ -82,11 +82,7 @@ fun FormFiseComponent(
                 onSubmit()
             }
         ) {
-            Text(
-                text = submitLabel,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
-            )
+            ButtonLabel(submitLabel)
         }
     }
 }
@@ -114,8 +110,8 @@ private fun DigitsField(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(hint, fontSize = 14.sp)
-                Text("${value.length}/$length", fontSize = 14.sp)
+                Text(hint, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("${value.length}/$length", fontSize = 14.sp, maxLines = 1, softWrap = false)
             }
         },
         trailingIcon = {

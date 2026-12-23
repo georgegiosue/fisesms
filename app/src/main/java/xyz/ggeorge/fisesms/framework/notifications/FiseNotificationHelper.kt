@@ -8,10 +8,14 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import xyz.ggeorge.core.domain.Fise
+import xyz.ggeorge.core.domain.FiseAgent
 import xyz.ggeorge.core.domain.state.FiseState
+import xyz.ggeorge.core.util.FiseStateResolver
+import xyz.ggeorge.core.util.formatSoles
 import xyz.ggeorge.fisesms.R
 import xyz.ggeorge.fisesms.framework.ui.activities.MainActivity
-import xyz.ggeorge.fisesms.interactors.implementation.FiseStateResolver
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
+import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
 
 object FiseNotificationHelper {
 
@@ -38,7 +42,7 @@ object FiseNotificationHelper {
         }
     }
 
-    fun showResultNotification(context: Context, fiseState: FiseState, smsBody: String) {
+    fun showResultNotification(context: Context, fiseState: FiseState, smsBody: String, me: FiseAgent?) {
         val (title, text) = when (fiseState) {
             FiseState.PROCESSED -> {
                 val fise = Fise.fromSMS(smsBody, fiseState) as Fise.Processed
@@ -46,14 +50,19 @@ object FiseNotificationHelper {
                         "Vale procesado: ${Fise.ToSend.formatCode(fise.code)}, DNI ${fise.dni}"
             }
 
-            FiseState.PREVIOUSLY_PROCESSED ->
-                "Este vale ya se usó" to "No ingresó dinero esta vez."
+            FiseState.PREVIOUSLY_PROCESSED -> {
+                // El mismo texto que verá al abrir el resultado.
+                val reply = CouponStatus.Answered(Fise.fromSMS(smsBody, fiseState), sent = null)
+                val outcome = transactionOutcome(reply, me)
+                val lines = outcome?.facts.orEmpty().map { "${it.label}: ${it.value}" }
+                outcome?.title.orEmpty() to (listOfNotNull(outcome?.message) + lines).joinToString("\n")
+            }
 
             FiseState.WRONG ->
                 "DNI o vale incorrecto" to "No ingresó dinero. Corrige los datos y vuelve a enviar."
 
             FiseState.CHECK_BALANCE ->
-                "Saldo contable" to (FiseStateResolver.balanceLabel(smsBody) ?: smsBody)
+                "Saldo contable" to (FiseStateResolver.balanceAmount(smsBody)?.let(::formatSoles) ?: smsBody)
 
             else -> "Respuesta de FISE" to smsBody
         }

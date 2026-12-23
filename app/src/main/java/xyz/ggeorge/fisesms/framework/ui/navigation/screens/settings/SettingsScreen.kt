@@ -9,13 +9,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AirlineStops
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -42,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,31 +60,53 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import xyz.ggeorge.core.domain.FiseAgent
 import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGate
 import xyz.ggeorge.fisesms.framework.ui.lib.rememberPermissionGranted
 import xyz.ggeorge.fisesms.framework.ui.lib.showPermissionDenied
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.SectionLabel
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.ScreenTitle
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 
-private enum class SettingsDialog { ALIAS, SERVICE_NUMBER, SIM }
+private enum class SettingsDialog { AGENT, ALIAS, SERVICE_NUMBER, SIM }
 
 @Composable
-fun SettingsScreen(
-    modifier: Modifier = Modifier,
-    viewModel: SettingsViewModel,
-    snackbarHostState: SnackbarHostState
+fun SettingsRoute(viewModel: SettingsViewModel, snackbarHostState: SnackbarHostState) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+    SettingsScreen(
+        settings = settings,
+        snackbarHostState = snackbarHostState,
+        onAgentChange = viewModel::setAgentDocument,
+        onAliasChange = viewModel::setAlias,
+        onServiceNumberChange = viewModel::setServiceNumber,
+        onSimChange = viewModel::setSimSubscriptionId,
+        onCheckBalanceChange = viewModel::setCheckBalanceAfterRedeem,
+        onCouponScanChange = viewModel::setCouponScanEnabled
+    )
+}
+
+@Composable
+private fun SettingsScreen(
+    settings: AppSettings,
+    snackbarHostState: SnackbarHostState,
+    onAgentChange: (String) -> Unit,
+    onAliasChange: (String) -> Unit,
+    onServiceNumberChange: (String) -> Unit,
+    onSimChange: (Int) -> Unit,
+    onCheckBalanceChange: (Boolean) -> Unit,
+    onCouponScanChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val settings by viewModel.settings.collectAsState()
     var openDialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
 
     val canReadSims = rememberPermissionGranted(Manifest.permission.READ_PHONE_STATE)
@@ -114,18 +137,14 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
+        ScreenTitle("Ajustes")
 
-        Text(
-            text = "Ajustes",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.37.sp
-        )
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Spacer(modifier = Modifier.height(32.dp))
-
-        SettingsSection("GENERAL") {
+        SettingsSection {
+            ValueRow(Icons.Filled.Badge, "Mi DNI o RUC", settings.agent?.label ?: "Sin indicar") {
+                openDialog = SettingsDialog.AGENT
+            }
             ValueRow(Icons.Filled.AirlineStops, "Alias", settings.alias) {
                 openDialog = SettingsDialog.ALIAS
             }
@@ -139,6 +158,13 @@ fun SettingsScreen(
             ) {
                 withPhoneState { openDialog = SettingsDialog.SIM }
             }
+            SwitchRow(
+                icon = Icons.Filled.AccountBalanceWallet,
+                title = "Consultar saldo tras cada canje",
+                description = "Cuando un vale se procesa bien, se envía otro SMS para pedir el saldo.",
+                checked = settings.checkBalanceAfterRedeem,
+                onCheckedChange = onCheckBalanceChange
+            )
         }
 
         Spacer(modifier = Modifier.height(32.dp))
@@ -151,8 +177,8 @@ fun SettingsScreen(
                         "La foto se envía por Internet a un servidor que lee el DNI y el código.",
                 checked = settings.couponScanEnabled,
                 onCheckedChange = { enabled ->
-                    if (enabled) withCamera { viewModel.setCouponScanEnabled(true) }
-                    else viewModel.setCouponScanEnabled(false)
+                    if (enabled) withCamera { onCouponScanChange(true) }
+                    else onCouponScanChange(false)
                 }
             )
         }
@@ -162,13 +188,27 @@ fun SettingsScreen(
 
     val closeDialog = { openDialog = null }
     when (openDialog) {
+        SettingsDialog.AGENT -> EditValueDialog(
+            title = "Mi DNI o RUC",
+            description = "Para decirte si un vale ya usado lo canjeaste tú. No se envía a nadie. " +
+                    "8 dígitos si es DNI, 11 si es RUC.",
+            initialValue = settings.agentDocument,
+            sanitize = { input -> input.filter { it in '0'..'9' }.take(FiseAgent.RUC_LENGTH) },
+            keyboardType = KeyboardType.Number,
+            isValid = {
+                it.isEmpty() || it.length == FiseAgent.DNI_LENGTH || it.length == FiseAgent.RUC_LENGTH
+            },
+            onSave = onAgentChange,
+            onDismiss = closeDialog
+        )
+
         SettingsDialog.ALIAS -> EditValueDialog(
             title = "Alias del agente",
             description = "Se incluye en cada SMS que se envía a FISE.",
             initialValue = settings.alias,
             sanitize = { input -> input.filter { it.isLetterOrDigit() }.take(10) },
             keyboardType = KeyboardType.Ascii,
-            onSave = viewModel::setAlias,
+            onSave = onAliasChange,
             onDismiss = closeDialog
         )
 
@@ -178,14 +218,14 @@ fun SettingsScreen(
             initialValue = settings.serviceNumber,
             sanitize = { input -> input.filter { it in '0'..'9' }.take(15) },
             keyboardType = KeyboardType.Number,
-            onSave = viewModel::setServiceNumber,
+            onSave = onServiceNumberChange,
             onDismiss = closeDialog
         )
 
         SettingsDialog.SIM -> SimDialog(
             sims = sims,
             selectedId = settings.simSubscriptionId,
-            onSelect = viewModel::setSimSubscriptionId,
+            onSelect = onSimChange,
             onDismiss = closeDialog
         )
 
@@ -207,8 +247,7 @@ private fun simLabel(selectedId: Int, sims: List<SubscriptionInfo>, canReadSims:
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    SectionLabel(title, modifier = Modifier.padding(bottom = 10.dp))
+private fun SettingsSection(content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -262,15 +301,20 @@ private fun ValueRow(icon: ImageVector, title: String, value: String, onClick: (
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text = title, fontSize = 17.sp, modifier = Modifier.weight(1f))
-        Text(
-            text = value,
-            fontSize = 17.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.widthIn(max = 180.dp)
-        )
+        // Con letra grande el valor baja a otra línea, en vez de partir el título.
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = title, fontSize = 17.sp, modifier = Modifier.padding(end = 12.dp))
+            Text(
+                text = value,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -295,7 +339,8 @@ private fun SwitchRow(
             Text(text = title, fontSize = 17.sp)
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -311,7 +356,8 @@ private fun EditValueDialog(
     sanitize: (String) -> String,
     keyboardType: KeyboardType,
     onSave: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isValid: (String) -> Boolean = { it.isNotEmpty() }
 ) {
     // Se abre con el valor seleccionado, para reemplazarlo sin tener que borrarlo.
     var value by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -341,7 +387,7 @@ private fun EditValueDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = value.text.isNotEmpty(),
+                enabled = isValid(value.text),
                 onClick = {
                     onSave(value.text)
                     onDismiss()

@@ -12,7 +12,8 @@ package xyz.ggeorge.core.util
  * IMPORTE: S/. 20
  *
  * 2. Vale Procesado anteriormente
- * VALE PROCESADO: 2024/10/25 22:45:04 000010271692612
+ * VALE PROCESADO: 2024/10/25 22:45:04 000010123456781
+ * El número final es el RUC del agente que lo canjeó, relleno con ceros (ver FiseAgent).
  *
  * 3. Vale No Procesado
  * DOC.BENEF. O VALE ERRADO

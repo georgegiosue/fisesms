@@ -9,74 +9,92 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import xyz.ggeorge.components.FiseCard
-import xyz.ggeorge.fisesms.data.entities.FiseEntity
-import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.ScreenTitle
+import xyz.ggeorge.fisesms.framework.ui.viewmodels.HistoryUiState
+import xyz.ggeorge.fisesms.framework.ui.viewmodels.HistoryViewModel
+
+private enum class HistorySection(val label: String) { COUPONS("Vales"), BALANCE("Saldo") }
 
 @Composable
-fun TransactionsScreen(vm: FiseViewModel) {
+fun TransactionsRoute(vm: HistoryViewModel) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    TransactionsScreen(state)
+}
 
-    val state by vm.state.collectAsState()
+@Composable
+private fun TransactionsScreen(state: HistoryUiState) {
+    var section by rememberSaveable { mutableStateOf(HistorySection.COUPONS) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp)
+        modifier = Modifier.fillMaxSize()
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
+        Column(Modifier.padding(horizontal = 24.dp)) { ScreenTitle("Historial") }
 
-        Text(
-            text = "Historial",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.37.sp
-        )
-
-        if (state.coupons.isNotEmpty()) {
-            Text(
-                text = "${state.coupons.size} vale${if (state.coupons.size != 1) "s" else ""} procesado${if (state.coupons.size != 1) "s" else ""}",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Normal,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 12.dp)
+        ) {
+            HistorySection.entries.forEachIndexed { index, item ->
+                SegmentedButton(
+                    selected = item == section,
+                    onClick = { section = item },
+                    shape = SegmentedButtonDefaults.itemShape(index, HistorySection.entries.size),
+                    label = { Text(item.label, fontSize = 16.sp) }
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         if (state.isLoading) {
             // Room responde enseguida: no mostrar "Sin vales" mientras carga.
+        } else if (section == HistorySection.BALANCE) {
+            if (state.balances.isEmpty()) {
+                EmptyMessage(
+                    icon = Icons.AutoMirrored.Outlined.ShowChart,
+                    title = "Todavía no hay saldos",
+                    message = "Consulta tu saldo en Procesar\ny aquí verás cómo cambia."
+                )
+            } else {
+                Box(Modifier.padding(horizontal = 24.dp)) { BalanceHistory(state.balances) }
+            }
         } else if (state.coupons.isEmpty()) {
-            EmptyTransactionsMessage()
+            EmptyMessage(
+                icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                title = "Todavía no hay vales",
+                message = "Los vales FISE que proceses\naparecerán aquí."
+            )
         } else {
-            TransactionsList(state.coupons)
+            CouponHistory(state.coupons)
         }
     }
 }
 
 @Composable
-fun EmptyTransactionsMessage() {
+private fun EmptyMessage(icon: ImageVector, title: String, message: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -88,59 +106,22 @@ fun EmptyTransactionsMessage() {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(
-                Icons.Outlined.ReceiptLong,
+                icon,
                 contentDescription = null,
                 modifier = Modifier
                     .size(56.dp)
                     .alpha(0.4f)
             )
             Text(
-                text = "Sin vales procesados",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium
+                text = title,
+                style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "Los vales FISE que proceses\naparecerán aquí.",
-                fontSize = 14.sp,
+                text = message,
+                fontSize = 17.sp,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-fun TransactionsList(coupons: List<FiseEntity>) {
-    LazyColumn(
-        state = rememberLazyListState(),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        itemsIndexed(coupons, key = { _, coupon -> coupon.code }) { index, coupon ->
-            val isLast = index == coupons.lastIndex
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = if (index == 0) 12.dp else 0.dp,
-                    topEnd = if (index == 0) 12.dp else 0.dp,
-                    bottomStart = if (isLast) 12.dp else 0.dp,
-                    bottomEnd = if (isLast) 12.dp else 0.dp
-                ),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-            ) {
-                Column {
-                    FiseCard(fise = coupon.toDomain())
-                    if (!isLast) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 70.dp, end = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

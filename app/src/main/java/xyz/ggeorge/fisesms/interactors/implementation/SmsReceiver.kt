@@ -4,18 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.SMS
-import xyz.ggeorge.core.domain.state.FiseState
 import xyz.ggeorge.fisesms.FiseSMSApp
-import xyz.ggeorge.fisesms.data.entities.FiseEntity
-import xyz.ggeorge.fisesms.data.entities.ProcessingResultEntity
+import xyz.ggeorge.fisesms.data.settings.AppSettings
 import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
+import xyz.ggeorge.fisesms.interactors.abstraction.SmsSendException
 
 class SmsReceiver : BroadcastReceiver() {
 
@@ -32,37 +29,36 @@ class SmsReceiver : BroadcastReceiver() {
         val app = context.applicationContext as FiseSMSApp
         val pendingResult = goAsync()
 
-        CoroutineScope(Dispatchers.IO).launch {
+        app.applicationScope.launch {
+            var balanceRequest: AppSettings? = null
             try {
-                val serviceNumber = app.settingsRepository.settings.first().serviceNumber
-                if (sms.isFromService(serviceNumber)) handle(app, sms)
+                val settings = app.settingsRepository.settings.first()
+                if (sms.isFromService(settings.serviceNumber)) {
+                    val state = app.fiseRepository.saveReply(sms.body)
+                    FiseNotificationHelper.showResultNotification(app, state, sms.body, settings.agent)
+                    balanceRequest = settings.takeIf { it.shouldCheckBalanceAfter(state) }
+                }
             } catch (e: Exception) {
                 logger.e(e, "Error procesando SMS en background")
             } finally {
                 pendingResult.finish()
             }
+            // Después de finish(): esperar la confirmación del envío puede pasar del tiempo que
+            // Android da a un receiver.
+            balanceRequest?.let { requestBalance(app, it) }
         }
     }
 
-    private suspend fun handle(app: FiseSMSApp, sms: SMS) {
-        val state = FiseStateResolver.determine(sms.body)
-
-        if (state == FiseState.PROCESSED) {
-            val fise = Fise.fromSMS(sms.body, state) as Fise.Processed
-            app.fiseDao.upsert(
-                FiseEntity(code = fise.code, dni = fise.dni, amount = fise.amount)
+    /** Se pide desde aquí, y no desde la pantalla, para que funcione con la app cerrada. */
+    private suspend fun requestBalance(app: FiseSMSApp, settings: AppSettings) {
+        try {
+            SMSManager(app).send(
+                SMS(settings.serviceNumber, Fise.balancePayload(settings.alias)),
+                settings.simSubscriptionId
             )
+        } catch (e: SmsSendException) {
+            // El vale ya se canjeó; el saldo se puede consultar a mano.
+            logger.w(e, "No se pudo pedir el saldo tras el canje")
         }
-
-        app.fiseDao.upsertResult(
-            ProcessingResultEntity(
-                id = if (state == FiseState.CHECK_BALANCE) ProcessingResultEntity.BALANCE_ID
-                else ProcessingResultEntity.COUPON_ID,
-                state = state.name,
-                smsBody = sms.body,
-            )
-        )
-
-        FiseNotificationHelper.showResultNotification(app, state, sms.body)
     }
 }

@@ -7,9 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -18,7 +18,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +30,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -39,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -51,14 +51,15 @@ import androidx.navigation.compose.rememberNavController
 import xyz.ggeorge.fisesms.FiseSMSApp
 import xyz.ggeorge.fisesms.framework.notifications.FiseNotificationHelper
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.Process
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.ProcessScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.ProcessRoute
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.TransactionResultScreen
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.process.transactionOutcome
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.Settings
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.SettingsScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.settings.SettingsRoute
 import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.Transactions
-import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.TransactionsScreen
+import xyz.ggeorge.fisesms.framework.ui.navigation.screens.transactions.TransactionsRoute
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
+import xyz.ggeorge.fisesms.framework.ui.viewmodels.HistoryViewModel
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.SettingsViewModel
 import xyz.ggeorge.fisesms.interactors.implementation.SMSManager
 import xyz.ggeorge.theme.FisesmsTheme
@@ -72,7 +73,7 @@ private data class TabItem(
 
 private val tabs = listOf(
     TabItem("Procesar", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, Process),
-    TabItem("Historial", Icons.Filled.Receipt, Icons.Outlined.ReceiptLong, Transactions),
+    TabItem("Historial", Icons.Filled.Receipt, Icons.AutoMirrored.Outlined.ReceiptLong, Transactions),
     TabItem("Ajustes", Icons.Filled.Settings, Icons.Outlined.Settings, Settings)
 )
 
@@ -83,12 +84,18 @@ class MainActivity : ComponentActivity() {
             initializer {
                 val app = application as FiseSMSApp
                 FiseViewModel(
-                    fiseDao = app.fiseDao,
+                    repository = app.fiseRepository,
                     settings = app.settingsRepository.settings,
                     smsManager = SMSManager(app),
                     savedState = createSavedStateHandle()
                 )
             }
+        }
+    }
+
+    private val historyViewModel by viewModels<HistoryViewModel> {
+        viewModelFactory {
+            initializer { HistoryViewModel((application as FiseSMSApp).fiseRepository) }
         }
     }
 
@@ -104,7 +111,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) openResultIfRequested(intent)
         setContent {
             FisesmsTheme {
-                ActivityContent(viewModel, settingsViewModel)
+                ActivityContent(viewModel, historyViewModel, settingsViewModel)
             }
         }
     }
@@ -116,7 +123,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openResultIfRequested(intent: Intent) {
         if (intent.getBooleanExtra(FiseNotificationHelper.EXTRA_OPEN_RESULT, false)) {
-            viewModel.openResult()
+            viewModel.openResult(isNew = true)
         }
     }
 }
@@ -124,6 +131,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ActivityContent(
     viewModel: FiseViewModel,
+    historyViewModel: HistoryViewModel,
     settingsViewModel: SettingsViewModel
 ) {
     val navController = rememberNavController()
@@ -131,15 +139,10 @@ fun ActivityContent(
     val currentDestination = navBackStackEntry?.destination
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val processState by viewModel.processState.collectAsState()
-    val result by viewModel.result.collectAsState()
-    val lastFiseSent by viewModel.lastFiseSent.collectAsState()
-    val fiseError by viewModel.fiseError.collectAsState()
-    val isResultOpen by viewModel.isResultOpen.collectAsState()
-    val outcome = remember(processState, result, lastFiseSent, fiseError) {
-        transactionOutcome(processState, result, lastFiseSent, fiseError)
-    }
-    val showResult = isResultOpen && outcome != null
+    val processUiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val me = settingsViewModel.settings.collectAsStateWithLifecycle().value.agent
+    val outcome = remember(processUiState.coupon, me) { transactionOutcome(processUiState.coupon, me) }
+    val showResult = processUiState.isResultOpen && outcome != null
 
     Scaffold(
         // Con el resultado encima, el lector de pantalla no debe leer lo que queda debajo.
@@ -178,7 +181,7 @@ fun ActivityContent(
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
                         )
                     )
                 }
@@ -195,17 +198,17 @@ fun ActivityContent(
             startDestination = Process
         ) {
             composable<Process> {
-                ProcessScreen(
+                ProcessRoute(
                     vm = viewModel,
                     settingsViewModel = settingsViewModel,
                     snackbarHostState = snackbarHostState
                 )
             }
             composable<Transactions> {
-                TransactionsScreen(vm = viewModel)
+                TransactionsRoute(vm = historyViewModel)
             }
             composable<Settings> {
-                SettingsScreen(
+                SettingsRoute(
                     viewModel = settingsViewModel,
                     snackbarHostState = snackbarHostState
                 )
@@ -216,14 +219,17 @@ fun ActivityContent(
     // Va por encima de todo: el resultado se ve igual desde cualquier pestaña.
     AnimatedVisibility(
         visible = showResult,
-        enter = fadeIn() + slideInVertically { it / 6 },
-        exit = fadeOut()
+        // Sube opaca: con un fundido se leían a la vez los textos de las dos pantallas.
+        enter = slideInVertically(tween(320)) { it },
+        exit = slideOutVertically(tween(260)) { it }
     ) {
         outcome?.let {
             TransactionResultScreen(
                 outcome = it,
                 onClose = viewModel::closeResult,
-                onRetry = viewModel::sendCoupon
+                onRetry = viewModel::sendCoupon,
+                onClaimAgent = { agent -> settingsViewModel.setAgentDocument(agent.document) },
+                isNew = processUiState.isResultNew
             )
         }
     }

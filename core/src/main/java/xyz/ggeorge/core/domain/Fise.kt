@@ -2,6 +2,7 @@ package xyz.ggeorge.core.domain
 
 import xyz.ggeorge.core.domain.state.FiseState
 import xyz.ggeorge.core.util.FiseRegex
+import xyz.ggeorge.core.util.formatSoles
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,12 +48,12 @@ sealed class Fise(var state: FiseState) {
 
             val match = FiseRegex.Companion.PREVIOUSLY_PROCESSED.pattern.find(body.orEmpty())
                 ?: throw IllegalArgumentException("El SMS no coincide con la plantilla PREVIOUSLY_PROCESSED")
-            val (dateStr, agentDni) = match.destructured
+            val (dateStr, agentDocument) = match.destructured
             val date = dateFormat.parse(dateStr)
                 ?: throw IllegalArgumentException("Error al parsear la fecha: $dateStr")
             return PreviouslyProcessed(
                 date = date,
-                agentDNI = agentDni
+                agent = FiseAgent.from(agentDocument)
             )
         }
     }
@@ -97,13 +98,17 @@ sealed class Fise(var state: FiseState) {
         var amount: Double?,
         val processedTimestamp: String? = null
     ) : Fise(FiseState.PROCESSED) {
+        val processedAt: Date?
+            get() = processedTimestamp?.toLongOrNull()?.let { Date(it * 1000) }
+
         val amountLabel: String
-            get() = amount?.let { "S/ " + String.format(Locale.US, "%.2f", it) } ?: "Monto no disponible"
+            get() = amount?.let(::formatSoles) ?: "Monto no disponible"
     }
 
     data class PreviouslyProcessed(
         var date: Date?,
-        var agentDNI: String
+        /** Quien lo canjeó; null si el SMS no trae un DNI ni un RUC reconocible. */
+        val agent: FiseAgent?
     ) : Fise(FiseState.PREVIOUSLY_PROCESSED)
 
     data class Wrong(

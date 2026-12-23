@@ -12,10 +12,14 @@ import xyz.ggeorge.fisesms.data.settings.SettingsRepository
 class SettingsViewModel(private val repository: SettingsRepository) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
-        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     fun setCouponScanEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setCouponScanEnabled(enabled) }
+    }
+
+    fun setCheckBalanceAfterRedeem(enabled: Boolean) {
+        viewModelScope.launch { repository.setCheckBalanceAfterRedeem(enabled) }
     }
 
     fun setAlias(alias: String) {
@@ -24,6 +28,10 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
 
     fun setServiceNumber(serviceNumber: String) {
         viewModelScope.launch { repository.setServiceNumber(serviceNumber) }
+    }
+
+    fun setAgentDocument(document: String) {
+        viewModelScope.launch { repository.setAgentDocument(document) }
     }
 
     fun setSimSubscriptionId(id: Int) {

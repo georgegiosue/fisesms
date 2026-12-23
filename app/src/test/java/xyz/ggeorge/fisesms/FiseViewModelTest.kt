@@ -1,13 +1,12 @@
 package xyz.ggeorge.fisesms
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -22,23 +21,25 @@ import org.junit.Before
 import org.junit.Test
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.SMS
-import xyz.ggeorge.core.domain.state.BalanceState
 import xyz.ggeorge.core.domain.state.FiseState
-import xyz.ggeorge.core.domain.state.ProcessState
 import xyz.ggeorge.fisesms.data.api.CouponReading
-import xyz.ggeorge.fisesms.data.dao.FiseDao
+import xyz.ggeorge.fisesms.data.FiseRepository
+import xyz.ggeorge.fisesms.data.entities.BalanceEntity
 import xyz.ggeorge.fisesms.data.entities.FiseEntity
 import xyz.ggeorge.fisesms.data.entities.ProcessingResultEntity
 import xyz.ggeorge.fisesms.data.settings.AppSettings
+import xyz.ggeorge.fisesms.framework.ui.state.CouponStatus
 import xyz.ggeorge.fisesms.framework.ui.state.ScanState
 import xyz.ggeorge.fisesms.framework.ui.viewmodels.FiseViewModel
 import xyz.ggeorge.fisesms.interactors.abstraction.ISMSManager
 import xyz.ggeorge.fisesms.interactors.abstraction.SmsSendException
+import java.util.Date
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FiseViewModelTest {
 
-    private val dao = FakeDao()
+    private val dao = FakeFiseDao()
+    private var clock = 1_000L
     private val sms = FakeSmsManager()
     private val savedState = SavedStateHandle()
 
@@ -51,20 +52,25 @@ class FiseViewModelTest {
     private fun viewModel(
         reading: CouponReading = CouponReading("", "")
     ) = FiseViewModel(
-        fiseDao = dao,
+        repository = FiseRepository(dao),
         settings = flowOf(AppSettings(alias = "tienda7", serviceNumber = "12345", simSubscriptionId = 2)),
         smsManager = sms,
         savedState = savedState,
+        now = { clock },
         readCoupon = { reading }
     )
+
+    private val coupon = Fise.ToSend("27152814", "0505255171462")
+    private val FiseViewModel.coupon get() = uiState.value.coupon
+    private val FiseViewModel.reply get() = (uiState.value.coupon as? CouponStatus.Answered)?.reply
 
     private fun FiseViewModel.fill() {
         onDniChange("27152814")
         onCodeChange("0505255171462")
     }
 
-    private suspend fun reply(state: FiseState, body: String, id: Long = ProcessingResultEntity.COUPON_ID) =
-        dao.upsertResult(ProcessingResultEntity(id, state.name, body, timestamp = ++dao.clock))
+    private suspend fun reply(state: FiseState, body: String) =
+        dao.upsertResult(ProcessingResultEntity(ProcessingResultEntity.COUPON_ID, state.name, body, timestamp = ++clock))
 
     @Test
     fun `no envia nada si faltan datos`() = runTest {
@@ -76,7 +82,7 @@ class FiseViewModelTest {
         runCurrent()
 
         assertTrue(sms.sent.isEmpty())
-        assertEquals(ProcessState.INITIAL, vm.processState.value)
+        assertEquals(CouponStatus.Idle, vm.coupon)
     }
 
     @Test
@@ -90,7 +96,7 @@ class FiseViewModelTest {
         runCurrent()
 
         assertEquals(listOf(SMS("12345", "fise tienda7 27152814 0505255171462") to 2), sms.sent)
-        assertEquals(ProcessState.PROCESSING_COUPON, vm.processState.value)
+        assertEquals(CouponStatus.Waiting(coupon), vm.coupon)
     }
 
     @Test
@@ -100,12 +106,11 @@ class FiseViewModelTest {
         vm.fill()
         vm.sendCoupon()
         runCurrent()
-        assertEquals(ProcessState.SENDING_COUPON, vm.processState.value)
+        assertEquals(CouponStatus.Sending(coupon), vm.coupon)
 
         sms.confirmation!!.completeExceptionally(SmsSendException("Sin señal"))
         runCurrent()
-        assertEquals(ProcessState.ERROR_PROCESSING_COUPON, vm.processState.value)
-        assertEquals("Sin señal", vm.fiseError.value.message)
+        assertEquals(CouponStatus.NotSent(coupon, "Sin señal"), vm.coupon)
         assertEquals("27152814", vm.dni)
     }
 
@@ -117,15 +122,15 @@ class FiseViewModelTest {
         runCurrent()
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
         runCurrent()
-        assertTrue(vm.result.value is Fise.Wrong)
-        assertTrue(vm.isResultOpen.value)
+        assertTrue(vm.reply is Fise.Wrong)
+        assertTrue(vm.uiState.value.isResultOpen)
         assertEquals("27152814", vm.dni)
 
         vm.sendCoupon()
         runCurrent()
         reply(FiseState.PROCESSED, "DNI: 27152814\nCUPON: 0505255171462\nIMPORTE: S/. 20")
         runCurrent()
-        assertTrue(vm.result.value is Fise.Processed)
+        assertTrue(vm.reply is Fise.Processed)
         assertEquals("", vm.dni)
         assertEquals("", vm.code)
     }
@@ -138,12 +143,15 @@ class FiseViewModelTest {
         runCurrent()
         vm.closeResult()
         advanceTimeBy(FiseViewModel.REPLY_TIMEOUT_MS + 1)
-        assertTrue(vm.isResultOpen.value)
-        assertEquals(ProcessState.NO_RESPONSE, vm.processState.value)
+        assertTrue(vm.uiState.value.isResultOpen)
+        assertEquals(CouponStatus.NoResponse(coupon), vm.coupon)
 
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
         runCurrent()
-        assertEquals(ProcessState.COUPON_RECEIVED, vm.processState.value)
+        assertEquals(
+            CouponStatus.Answered(Fise.Wrong("DOC.BENEF. O VALE ERRADO"), coupon, Date(clock)),
+            vm.coupon
+        )
     }
 
     @Test
@@ -156,12 +164,60 @@ class FiseViewModelTest {
         vm.checkBalance()
         runCurrent()
 
-        reply(FiseState.CHECK_BALANCE, "Saldo contable: S/. 200.51", ProcessingResultEntity.BALANCE_ID)
+        dao.insertBalance(BalanceEntity(200.51))
         runCurrent()
 
-        assertEquals("S/ 200.51", vm.balance.value?.label)
-        assertEquals(BalanceState.BALANCE_CHECKED, vm.balanceState.value)
-        assertEquals(ProcessState.PROCESSING_COUPON, vm.processState.value)
+        assertEquals("S/ 200.51", vm.uiState.value.balance.last?.label)
+        assertFalse(vm.uiState.value.balance.isChecking)
+        assertEquals(CouponStatus.Waiting(coupon), vm.coupon)
+    }
+
+    @Test
+    fun `muestra el ultimo saldo al entrar y lo conserva mientras consulta otro`() = runTest {
+        dao.insertBalance(BalanceEntity(200.51))
+        val vm = viewModel()
+        assertTrue(vm.uiState.value.balance.isLoading)
+        runCurrent()
+        assertFalse(vm.uiState.value.balance.isLoading)
+
+        vm.checkBalance()
+        runCurrent()
+        assertTrue(vm.uiState.value.balance.isChecking)
+        assertEquals("S/ 200.51", vm.uiState.value.balance.last?.label)
+    }
+
+    @Test
+    fun `un vale que ya se canjeo aqui no gasta otro SMS`() = runTest {
+        dao.upsert(FiseEntity(coupon.code, coupon.dni, 20.0))
+        val vm = viewModel()
+        vm.fill()
+        vm.sendCoupon()
+        runCurrent()
+
+        assertTrue(sms.sent.isEmpty())
+        assertTrue(vm.coupon is CouponStatus.AlreadyRedeemed)
+        assertTrue(vm.uiState.value.isResultOpen)
+        assertEquals("", vm.code)
+
+        // No queda como pendiente: al volver a abrir la app no se espera ninguna respuesta.
+        val restored = viewModel()
+        runCurrent()
+        assertEquals(CouponStatus.Idle, restored.coupon)
+    }
+
+    @Test
+    fun `solo celebra un resultado que el usuario no ha visto`() = runTest {
+        val vm = viewModel()
+        vm.fill()
+        vm.sendCoupon()
+        runCurrent()
+        reply(FiseState.PROCESSED, "DNI: 27152814\nCUPON: 0505255171462\nIMPORTE: S/. 20")
+        runCurrent()
+        assertTrue(vm.uiState.value.isResultNew)
+
+        vm.closeResult()
+        vm.openResult()
+        assertFalse(vm.uiState.value.isResultNew)
     }
 
     @Test
@@ -171,9 +227,44 @@ class FiseViewModelTest {
 
         val recreated = viewModel()
         runCurrent()
-        assertFalse(recreated.isResultOpen.value) // Un resultado viejo no se abre solo.
+        assertFalse(recreated.uiState.value.isResultOpen) // Un resultado viejo no se abre solo.
         assertEquals("0505255171462", recreated.code)
-        assertTrue(recreated.result.value is Fise.Wrong)
+        assertTrue(recreated.reply is Fise.Wrong)
+    }
+
+    @Test
+    fun `retoma la espera si Android cierra la app`() = runTest {
+        val first = viewModel()
+        first.fill()
+        first.sendCoupon()
+        runCurrent()
+
+        clock += 100_000
+        val restored = viewModel()
+        runCurrent()
+        assertEquals(CouponStatus.Waiting(coupon), restored.coupon)
+        restored.sendCoupon()
+        runCurrent()
+        assertEquals(1, sms.sent.size)
+
+        // Solo espera lo que faltaba, no otros dos minutos.
+        advanceTimeBy(20_001)
+        assertEquals(CouponStatus.NoResponse(coupon), restored.coupon)
+    }
+
+    @Test
+    fun `muestra la respuesta que llego con la app cerrada`() = runTest {
+        val first = viewModel()
+        first.fill()
+        first.sendCoupon()
+        runCurrent()
+        first.viewModelScope.cancel()
+        reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
+
+        val restored = viewModel()
+        runCurrent()
+        assertTrue(restored.reply is Fise.Wrong)
+        assertTrue(restored.uiState.value.isResultOpen)
     }
 
     @Test
@@ -181,7 +272,7 @@ class FiseViewModelTest {
     fun `una captura fallida se informa sin cerrar la app`() = runTest {
         val vm = viewModel()
         vm.scanCoupon(null)
-        assertTrue(vm.scanState.value is ScanState.Failed)
+        assertTrue(vm.uiState.value.scan is ScanState.Failed)
     }
 
     private class FakeSmsManager : ISMSManager {
@@ -192,22 +283,5 @@ class FiseViewModelTest {
             sent += sms to subscriptionId
             confirmation?.await()
         }
-    }
-
-    private class FakeDao : FiseDao {
-        var clock = 0L
-        private val results = MutableStateFlow(emptyMap<Long, ProcessingResultEntity>())
-
-        override fun observeResult(id: Long): Flow<ProcessingResultEntity?> = results.map { it[id] }
-        override suspend fun upsertResult(result: ProcessingResultEntity) {
-            results.value += result.id to result
-        }
-
-        override suspend fun clearResult(id: Long) {
-            results.value -= id
-        }
-
-        override fun getAllOrderedByProcessedTimestampDesc() = flowOf(emptyList<FiseEntity>())
-        override suspend fun upsert(fise: FiseEntity) = Unit
     }
 }

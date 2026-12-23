@@ -1,7 +1,6 @@
-package xyz.ggeorge.fisesms.interactors.implementation
+package xyz.ggeorge.core.util
 
 import xyz.ggeorge.core.domain.state.FiseState
-import xyz.ggeorge.core.util.FiseRegex
 
 object FiseStateResolver {
 
@@ -22,7 +21,8 @@ object FiseStateResolver {
         }
     }
 
-    /** Saldo contable en formato "S/ 200.51", o null si el mensaje no lo trae. */
-    fun balanceLabel(body: String): String? =
-        FiseRegex.Companion.BALANCE.pattern.find(body)?.let { "S/ ${it.groupValues[1]}" }
+    /** Saldo contable en soles, o null si el mensaje no lo trae. */
+    fun balanceAmount(body: String): Double? =
+        FiseRegex.Companion.BALANCE.pattern.find(body)
+            ?.let { it.groupValues[1].replace(",", "").toDoubleOrNull() }
 }

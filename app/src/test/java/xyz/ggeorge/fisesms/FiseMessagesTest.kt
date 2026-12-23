@@ -4,10 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import xyz.ggeorge.core.domain.FiseAgent
+import org.junit.Assert.assertNull
 import xyz.ggeorge.core.domain.Fise
 import xyz.ggeorge.core.domain.SMS
 import xyz.ggeorge.core.domain.state.FiseState
-import xyz.ggeorge.fisesms.interactors.implementation.FiseStateResolver
+import xyz.ggeorge.core.util.FiseStateResolver
 
 class FiseMessagesTest {
 
@@ -21,7 +23,7 @@ class FiseMessagesTest {
         assertEquals(FiseState.PROCESSED, FiseStateResolver.determine(processed))
         assertEquals(
             FiseState.PREVIOUSLY_PROCESSED,
-            FiseStateResolver.determine("VALE PROCESADO: 2024/10/25 22:45:04 000010271692612")
+            FiseStateResolver.determine("VALE PROCESADO: 2024/10/25 22:45:04 000010123456781")
         )
         assertEquals(FiseState.WRONG, FiseStateResolver.determine("DOC.BENEF. O VALE ERRADO"))
         assertEquals(FiseState.CHECK_BALANCE, FiseStateResolver.determine(balance))
@@ -38,7 +40,7 @@ class FiseMessagesTest {
 
     @Test
     fun `lee el saldo contable y no el disponible`() {
-        assertEquals("S/ 200.51", FiseStateResolver.balanceLabel(balance))
+        assertEquals(200.51, FiseStateResolver.balanceAmount(balance)!!, 0.0)
     }
 
     @Test
@@ -69,5 +71,20 @@ class FiseMessagesTest {
         assertTrue(SMS("+55555", "").isFromService("12345"))
         assertTrue(SMS("12345", "").isFromService("12345"))
         assertFalse(SMS("99999", "").isFromService("12345"))
+    }
+
+    @Test
+    fun `el RUC de una persona contiene su DNI`() {
+        val agent = FiseAgent.from("000010123456781")!!
+        assertEquals("10123456781", agent.ruc)
+        assertEquals("DNI 12345678", agent.label)
+        assertTrue(agent.isSameAs(FiseAgent.from("12345678")!!))
+        assertTrue(agent.isSameAs(FiseAgent.from("10123456781")!!))
+        assertFalse(agent.isSameAs(FiseAgent.from("87654321")!!))
+
+        assertEquals("RUC 20123456789", FiseAgent.from("000020123456789")!!.label)
+        assertEquals("01234567", FiseAgent.from("01234567")!!.dni) // Hay DNI que empiezan por cero.
+        assertNull(FiseAgent.from(""))
+        assertNull(FiseAgent.from("123456789"))
     }
 }
