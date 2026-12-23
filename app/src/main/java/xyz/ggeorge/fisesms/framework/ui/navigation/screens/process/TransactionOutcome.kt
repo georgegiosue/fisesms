@@ -29,6 +29,8 @@ data class TransactionOutcome(
     val facts: List<Fact> = emptyList(),
     /** Datos que se dibujan en el vale; null si no se conocen. */
     val coupon: Fise.ToSend? = null,
+    /** Los vales a los que afecta el resultado, si son varios; entonces [coupon] es null. */
+    val coupons: List<Fise.ToSend> = emptyList(),
     /** Cuándo se canjeó; se escribe a mano en el vale. */
     val redeemedAt: Date? = null,
     /** Etiqueta del vale; null si aún no hay resultado. */
@@ -46,8 +48,9 @@ data class TransactionOutcome(
 /** El resultado en una frase corrida, para que el agente lo cuente igual que la pantalla. */
 fun TransactionOutcome.asText(): String = (
         listOfNotNull(title, amount?.let { "Ingresaron ${formatSoles(it)}" }, message.takeIf { amount == null }) +
-                facts.map { "${it.label}: ${it.value}" }
-        ).joinToString(". ")
+                facts.map { "${it.label}: ${it.value}" } +
+                coupons.map { "Vale ${Fise.ToSend.formatCode(it.code)} con DNI ${it.dni}" }
+        ).joinToString(". ") { it.trimEnd('.') }
 
 /**
  * Devuelve null mientras no haya nada que contar.
@@ -84,12 +87,14 @@ fun transactionOutcome(status: CouponStatus, me: FiseAgent?): TransactionOutcome
         closeLabel = "Entendido"
     )
 
-    is CouponStatus.Answered -> when (val result = status.reply) {
+    is CouponStatus.Answered -> severalCoupons(status, me) ?: when (val result = status.reply) {
         is Fise.Processed -> TransactionOutcome(
             kind = OutcomeKind.SUCCESS,
             title = "Vale procesado",
             amount = result.amount,
             message = if (result.amount != null) "Ingresaron a tu cuenta." else "El dinero ingresó a tu cuenta.",
+            // Al confirmarse este vale se supo de cuál era un rechazo anterior.
+            facts = status.rejected.map { Fact("Rechazado", Fise.ToSend.formatCode(it.code)) },
             coupon = Fise.ToSend(result.dni, result.code),
             redeemedAt = status.receivedAt,
             mark = VoucherMark.REDEEMED,
@@ -133,6 +138,29 @@ fun transactionOutcome(status: CouponStatus, me: FiseAgent?): TransactionOutcome
         message = "El mensaje sí salió. No lo envíes otra vez: te avisaremos cuando responda.",
         coupon = status.coupon,
         mark = VoucherMark.NO_REPLY,
+        closeLabel = "Entendido"
+    )
+}
+
+/** FISE rechazó un vale sin decir cuál, o ya se sabe que rechazó varios. Null si no es el caso. */
+private fun severalCoupons(status: CouponStatus.Answered, me: FiseAgent?): TransactionOutcome? {
+    val reply = status.reply
+    if (reply is Fise.Processed || (status.doubt.isEmpty() && status.rejected.isEmpty())) return null
+    if (status.rejected.isNotEmpty()) return TransactionOutcome(
+        kind = OutcomeKind.ERROR,
+        title = "Estos vales no se procesaron",
+        message = "No ingresó dinero por ninguno. Compara los números con los del papel.",
+        coupons = status.rejected,
+        closeLabel = "Entendido"
+    )
+    val facts = (reply as? Fise.PreviouslyProcessed)?.let { previouslyProcessed(it, null, me).facts }
+    return TransactionOutcome(
+        kind = OutcomeKind.WARNING,
+        title = if (facts != null) "Uno de estos vales ya se usó" else "Uno de estos vales es incorrecto",
+        message = "FISE no dice cuál, y por ese no ingresó dinero. No los envíes otra vez: " +
+                "falta una respuesta y te avisaremos.",
+        facts = facts.orEmpty(),
+        coupons = status.doubt,
         closeLabel = "Entendido"
     )
 }

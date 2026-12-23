@@ -172,10 +172,11 @@ class AgentViewModel(
     fun onCouponStatus(status: CouponStatus, outcome: TransactionOutcome?) {
         if (!tools.state.value.isAwaitingReply || !hasStartedCoupon) return
         if (status.isInFlight || outcome == null) return
-        val reply = (status as? CouponStatus.Answered)?.reply
-        tools.onCouponResolved(
-            keepNumbers = status is CouponStatus.NotSent || reply is Fise.Wrong
-        )
+        val answer = status as? CouponStatus.Answered
+        val reply = answer?.reply
+        // Si no se sabe qué vale está mal, no hay números que corregir todavía.
+        val isWrong = reply is Fise.Wrong && answer.doubt.isEmpty() && answer.rejected.isEmpty()
+        tools.onCouponResolved(keepNumbers = status is CouponStatus.NotSent || isWrong)
         refresh()
         // Un SMS desconocido se ve en la pantalla, pero su texto no se le pasa a quien puede actuar.
         tell(

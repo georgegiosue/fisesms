@@ -178,6 +178,31 @@ class FiseViewModelTest {
     }
 
     @Test
+    fun `un rechazo con dos vales en espera no se atribuye al ultimo`() = runTest {
+        val repository = FiseRepository(dao)
+        val vm = viewModel()
+        vm.fill()
+        vm.sendCoupon()
+        runCurrent()
+        advanceTimeBy(FiseViewModel.REPLY_TIMEOUT_MS + 1)
+        val next = Fise.ToSend("12345678", "0505250000002")
+        vm.fillForm(next.dni, next.code)
+        vm.sendCoupon()
+        runCurrent()
+
+        repository.saveReply("DOC.BENEF. O VALE ERRADO")
+        runCurrent()
+        val answer = vm.coupon as CouponStatus.Answered
+        assertEquals(null, answer.sent)
+        assertEquals(listOf(coupon, next), answer.doubt)
+
+        repository.saveReply("DNI: 12345678\nCUPON: 0505250000002\nIMPORTE: S/. 20")
+        runCurrent()
+        assertEquals(listOf(coupon), (vm.coupon as CouponStatus.Answered).rejected)
+        assertEquals("", vm.code)
+    }
+
+    @Test
     fun `una respuesta de saldo no resuelve el vale pendiente`() = runTest {
         reply(FiseState.WRONG, "DOC.BENEF. O VALE ERRADO")
         val vm = viewModel()

@@ -41,7 +41,9 @@ No hay framework de inyección: `FiseSMSApp` crea las dependencias y `MainActivi
 
 Tablas de Room:
 - `fise`: historial de vales procesados con éxito; la clave es el código del vale.
-- `processing_result`: solo la última respuesta sobre un vale (`id = 1`), que se conserva al leerla, y el vale que aún espera respuesta (`id = 2`). Al llegar el SMS, `saveReply` copia en la respuesta el DNI y el código enviados: los textos de "errado" y "ya usado" no los traen, y sin ellos no se podría dibujar el vale con la app cerrada. Si el SMS confirma otro vale (la respuesta tardía de uno anterior), va solo al historial y la espera sigue; "errado" y "ya usado" no traen el código, así que se asocian siempre al vale en espera.
+- `processing_result`: solo la última respuesta sobre un vale (`id = 1`), que se conserva al leerla, con el DNI y el código enviados: los textos de "errado" y "ya usado" no los traen, y sin ellos no se podría dibujar el vale con la app cerrada.
+- `awaiting_reply`: una fila por cada SMS enviado sin respuesta. Caducan a las 2 horas (`LATE_REPLY_WINDOW_MS`): sin plazo, un vale que FISE nunca contestó haría dudar de todas las respuestas siguientes.
+- `unmatched_rejection`: "errado" o "ya usado" que llegaron con varios vales en espera. No se adivina de cuál son: `CouponReply.doubt` lleva todos los candidatos y la pantalla los muestra juntos. Cuando otro SMS confirma uno, `FiseRepository.settle` deduce cuál se rechazó (`CouponReply.rejected`). Si el SMS confirma un vale anterior sin resolver dudas, va solo al historial y la espera sigue.
 - `balance`: una fila por cada saldo contable recibido. La última es el saldo que se muestra en Procesar, también mientras se consulta otro; todas forman la gráfica de Historial > Saldo.
 
 ## Plantillas de respuesta

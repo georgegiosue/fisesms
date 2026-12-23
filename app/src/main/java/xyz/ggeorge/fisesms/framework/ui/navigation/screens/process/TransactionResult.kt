@@ -106,7 +106,10 @@ fun TransactionResultScreen(
                 ) {
                     // El vale va arriba: el aviso del SMS entrante tapa esa zona unos segundos, y no
                     // debe esconder el monto.
-                    FiseVoucher(
+                    if (outcome.coupons.isNotEmpty()) SeveralVouchers(
+                        coupons = outcome.coupons,
+                        modifier = Modifier.padding(bottom = if (isShort) 12.dp else 24.dp)
+                    ) else FiseVoucher(
                         coupon = outcome.coupon,
                         phase = outcome.phase,
                         mark = outcome.mark,
@@ -170,6 +173,16 @@ fun TransactionResultScreen(
             }
         }
         if (showConfetti) Confetti(Modifier.fillMaxSize())
+    }
+}
+
+/** Con varios vales, los números de cada uno en filas: dos papeles enteros no caben sin desplazarse. */
+@Composable
+private fun SeveralVouchers(coupons: List<Fise.ToSend>, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        coupons.forEach {
+            VoucherRow(title = Fise.ToSend.formatCode(it.code), detail = "DNI ${it.dni}", mark = null)
+        }
     }
 }
 
@@ -246,10 +259,11 @@ fun LastTransaction(
     val height = LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale
     val title = outcome.amount?.let { "Ingresaron ${formatSoles(it).replace(' ', '\u00A0')}" } ?: outcome.title
 
-    if (height < 700) {
+    if (height < 700 || outcome.coupons.isNotEmpty()) {
         VoucherRow(
             title = title,
-            detail = outcome.coupon?.let { Fise.ToSend.formatCode(it.code) } ?: "Último vale",
+            detail = outcome.coupon?.let { Fise.ToSend.formatCode(it.code) }
+                ?: if (outcome.coupons.isEmpty()) "Último vale" else "Toca para ver los ${outcome.coupons.size} vales",
             mark = outcome.mark,
             onClick = onClick,
             modifier = modifier

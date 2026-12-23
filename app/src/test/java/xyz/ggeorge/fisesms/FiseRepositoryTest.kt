@@ -21,7 +21,7 @@ class FiseRepositoryTest {
         val state = repository.saveReply(
             "El cupon se proceso correctamente.\nDNI: 27152814\nCUPON: 0505255171462\nIMPORTE: S/. 20"
         )
-        assertEquals(FiseState.PROCESSED, state)
+        assertEquals(FiseState.PROCESSED, state.state)
         assertEquals(listOf("0505255171462"), repository.processedCoupons.first().map { it.code })
         assertTrue(repository.lastCouponReply.first()?.fise is Fise.Processed)
     }
@@ -74,8 +74,9 @@ class FiseRepositoryTest {
 
     @Test
     fun `un vale que no salio no se asocia a otra respuesta`() = runTest {
-        repository.startWaitingFor(Fise.ToSend("12345678", "0505250000001"))
-        repository.stopWaiting()
+        val coupon = Fise.ToSend("12345678", "0505250000001")
+        repository.startWaitingFor(coupon)
+        repository.stopWaiting(coupon)
         repository.saveReply("DOC.BENEF. O VALE ERRADO")
         assertNull(repository.lastCouponReply.first()?.sent)
     }
@@ -94,7 +95,7 @@ class FiseRepositoryTest {
         repository.startWaitingFor(waiting)
 
         val state = repository.saveReply("DNI: 12345678\nCUPON: 0505250000001\nIMPORTE: S/. 20")
-        assertEquals(FiseState.PROCESSED, state)
+        assertEquals(FiseState.PROCESSED, state.state)
         assertEquals("12345678", repository.findProcessed("0505250000001")?.dni)
         assertNull(repository.lastCouponReply.first())
 

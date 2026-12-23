@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -22,6 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,20 +37,30 @@ fun VoucherRow(
     title: String,
     detail: String,
     mark: VoucherMark?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "Ver detalle", onClick = onClick)
+            .then(
+                if (onClick == null) Modifier
+                else Modifier.clickable(role = Role.Button, onClickLabel = "Ver detalle", onClick = onClick)
+            )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         VoucherThumbnail(mark)
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            // Sin toque, la fila es para comparar los números con los del papel: grandes y en una línea.
+            if (onClick == null) BasicText(
+                text = title,
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 23.sp),
+                style = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+            ) else Text(
                 text = title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Medium,
@@ -56,11 +69,11 @@ fun VoucherRow(
             )
             Text(
                 text = detail,
-                fontSize = 15.sp,
+                fontSize = if (onClick == null) 18.sp else 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Icon(
+        if (onClick != null) Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant

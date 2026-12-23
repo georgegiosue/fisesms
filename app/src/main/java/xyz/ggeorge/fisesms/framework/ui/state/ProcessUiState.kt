@@ -34,7 +34,11 @@ sealed interface CouponStatus {
     data class Answered(
         val reply: Fise,
         val sent: Fise.ToSend?,
-        val receivedAt: Date? = null
+        val receivedAt: Date? = null,
+        /** La respuesta es de uno de estos vales, y FISE no dice de cuál. */
+        val doubt: List<Fise.ToSend> = emptyList(),
+        /** Vales que FISE rechazó, aunque el resultado sea de otro. */
+        val rejected: List<Fise.ToSend> = emptyList()
     ) : CouponStatus
 
     /** Ya está en el historial de este teléfono: no se gasta otro SMS. */

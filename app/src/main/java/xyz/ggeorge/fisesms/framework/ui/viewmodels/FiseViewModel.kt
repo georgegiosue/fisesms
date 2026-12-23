@@ -109,8 +109,11 @@ class FiseViewModel(
             it.copy(
                 coupon = CouponStatus.Answered(
                     reply = reply,
-                    sent = answer.sent ?: pending,
-                    receivedAt = Date(answer.receivedAt)
+                    // Con dudas no se supone que sea el último vale enviado.
+                    sent = answer.sent ?: pending.takeIf { answer.doubt.isEmpty() && answer.rejected.isEmpty() },
+                    receivedAt = Date(answer.receivedAt),
+                    doubt = answer.doubt,
+                    rejected = answer.rejected
                 ),
                 isResultOpen = it.isResultOpen || open,
                 isResultNew = open
@@ -191,7 +194,7 @@ class FiseViewModel(
                 val reason = userMessage(e)
                 if (_uiState.value.coupon != sending) return@launch
                 setPending(null)
-                repository.stopWaiting()
+                repository.stopWaiting(coupon)
                 _uiState.update {
                     it.copy(coupon = CouponStatus.NotSent(coupon, reason), isResultOpen = true)
                 }

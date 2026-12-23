@@ -34,9 +34,9 @@ class SmsReceiver : BroadcastReceiver() {
             try {
                 val settings = app.settingsRepository.settings.first()
                 if (sms.isFromService(settings.serviceNumber)) {
-                    val state = app.fiseRepository.saveReply(sms.body)
-                    FiseNotificationHelper.showResultNotification(app, state, sms.body, settings.agent)
-                    balanceRequest = settings.takeIf { it.shouldCheckBalanceAfter(state) }
+                    val reply = app.fiseRepository.saveReply(sms.body)
+                    FiseNotificationHelper.showResultNotification(app, reply, sms.body, settings.agent)
+                    balanceRequest = settings.takeIf { it.shouldCheckBalanceAfter(reply.state) }
                 }
             } catch (e: Exception) {
                 logger.e(e, "Error procesando SMS en background")
